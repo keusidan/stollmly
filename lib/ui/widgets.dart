@@ -8,22 +8,17 @@ import '../models.dart';
 
 /// Inherited access to [AppState] for the widget tree.
 class AppScope extends InheritedNotifier<AppState> {
-  const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+  const AppScope({super.key, required AppState state, required super.child}) : super(notifier: state);
 
-  static AppState of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static AppState of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 
-  static AppState read(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+  static AppState read(BuildContext context) => context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
 /// Returns the Soul Studio palette for the current theme brightness.
 StollmlyPalette soulPalette(BuildContext context) {
   final brightness = Theme.of(context).brightness;
-  return brightness == Brightness.dark
-      ? StollmlyPalette.dark
-      : StollmlyPalette.light;
+  return brightness == Brightness.dark ? StollmlyPalette.dark : StollmlyPalette.light;
 }
 
 /// Convenience to convert a palette ARGB int to [Color].
@@ -68,10 +63,7 @@ class GlassPanel extends StatelessWidget {
             decoration: BoxDecoration(
               color: base.withValues(alpha: o),
               borderRadius: BorderRadius.circular(r),
-              border: Border.all(
-                color: borderColor ??
-                    soulColor(p.primary).withValues(alpha: 0.18),
-              ),
+              border: Border.all(color: borderColor ?? soulColor(p.primary).withValues(alpha: 0.18)),
               boxShadow: [
                 BoxShadow(
                   color: soulColor(p.primary).withValues(alpha: 0.08),
@@ -131,17 +123,13 @@ class CharacterAvatar extends StatelessWidget {
     final label = (c == null)
         ? '?'
         : c.avatar.trim().isNotEmpty
-            ? c.avatar.trim()
-            : (c.name.trim().isNotEmpty ? c.name.trim().characters.first : '?');
+        ? c.avatar.trim()
+        : (c.name.trim().isNotEmpty ? c.name.trim().characters.first : '?');
     return Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.25),
-            blurRadius: radius * 0.7,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: radius * 0.7, offset: const Offset(0, 2)),
         ],
       ),
       child: CircleAvatar(
@@ -149,11 +137,7 @@ class CharacterAvatar extends StatelessWidget {
         backgroundColor: color.withValues(alpha: 0.20),
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: radius * 0.85,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
+          style: TextStyle(fontSize: radius * 0.85, fontWeight: FontWeight.w700, color: color),
         ),
       ),
     );
@@ -176,10 +160,7 @@ class RoleplayText extends StatelessWidget {
       color: (style?.color) ?? soulColor(p.text),
       height: 1.5,
     );
-    final narration = base.copyWith(
-      fontStyle: FontStyle.italic,
-      color: soulColor(p.secondary).withValues(alpha: 0.85),
-    );
+    final narration = base.copyWith(fontStyle: FontStyle.italic, color: soulColor(p.secondary).withValues(alpha: 0.85));
     final spans = <TextSpan>[];
     var last = 0;
     for (final m in _pattern.allMatches(text)) {
@@ -210,9 +191,7 @@ class ConnectionChip extends StatelessWidget {
     final state = AppScope.of(context);
     final connected = state.connection == ConnectionStatus.connected;
     final host = state.activeHost;
-    final label = connected
-        ? (host?.name.isNotEmpty == true ? host!.name : (host?.address ?? '接続中'))
-        : '未接続';
+    final label = connected ? (host?.name.isNotEmpty == true ? host!.name : (host?.address ?? '接続中')) : '未接続';
     final color = connected ? soulColor(p.secondary) : soulColor(p.text).withValues(alpha: 0.5);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -229,11 +208,7 @@ class ConnectionChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-                size: 14,
-                color: color,
-              ),
+              Icon(connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded, size: 14, color: color),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -249,12 +224,7 @@ class ConnectionChip extends StatelessWidget {
 
 /// A small pill badge.
 class SoulBadge extends StatelessWidget {
-  const SoulBadge({
-    super.key,
-    required this.label,
-    this.icon,
-    this.color,
-  });
+  const SoulBadge({super.key, required this.label, this.icon, this.color});
 
   final String label;
   final IconData? icon;
@@ -275,10 +245,7 @@ class SoulBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 13, color: c),
-            const SizedBox(width: 4),
-          ],
+          if (icon != null) ...[Icon(icon, size: 13, color: c), const SizedBox(width: 4)],
           Text(
             label,
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c),
@@ -291,13 +258,7 @@ class SoulBadge extends StatelessWidget {
 
 /// A soft chip button for compact actions.
 class SoulChip extends StatelessWidget {
-  const SoulChip({
-    super.key,
-    required this.label,
-    this.icon,
-    this.selected = false,
-    this.onTap,
-  });
+  const SoulChip({super.key, required this.label, this.icon, this.selected = false, this.onTap});
 
   final String label;
   final IconData? icon;
@@ -308,9 +269,7 @@ class SoulChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = soulPalette(context);
     final fg = selected ? soulColor(p.background) : soulColor(p.text);
-    final bg = selected
-        ? soulColor(p.primary)
-        : soulColor(p.card).withValues(alpha: 0.7);
+    final bg = selected ? soulColor(p.primary) : soulColor(p.card).withValues(alpha: 0.7);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -321,18 +280,16 @@ class SoulChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(p.radiusMd),
-            border: Border.all(
-              color: soulColor(p.primary).withValues(alpha: selected ? 0.0 : 0.25),
-            ),
+            border: Border.all(color: soulColor(p.primary).withValues(alpha: selected ? 0.0 : 0.25)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[
-                Icon(icon, size: 15, color: fg),
-                const SizedBox(width: 6),
-              ],
-              Text(label, style: TextStyle(color: fg, fontWeight: FontWeight.w600)),
+              if (icon != null) ...[Icon(icon, size: 15, color: fg), const SizedBox(width: 6)],
+              Text(
+                label,
+                style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+              ),
             ],
           ),
         ),
@@ -354,14 +311,9 @@ Future<bool> confirm(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: soulColor(p.card),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(p.radiusLg),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(p.radiusLg)),
       title: Text(title, style: TextStyle(color: soulColor(p.text))),
-      content: Text(
-        message,
-        style: TextStyle(color: soulColor(p.text)),
-      ),
+      content: Text(message, style: TextStyle(color: soulColor(p.text))),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
@@ -369,8 +321,7 @@ Future<bool> confirm(
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor:
-                danger ? const Color(0xFFE57373) : soulColor(p.primary),
+            backgroundColor: danger ? const Color(0xFFE57373) : soulColor(p.primary),
             foregroundColor: soulColor(p.background),
           ),
           onPressed: () => Navigator.pop(ctx, true),
@@ -416,10 +367,7 @@ void showError(BuildContext context, Object e) {
 }
 
 /// Opens a styled bottom sheet.
-Future<T?> showSoulSheet<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-}) {
+Future<T?> showSoulSheet<T>({required BuildContext context, required WidgetBuilder builder}) {
   final p = soulPalette(context);
   return showModalBottomSheet<T>(
     context: context,
@@ -467,10 +415,7 @@ class SoulSectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
       child: Row(
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: soulColor(p.primary)),
-            const SizedBox(width: 8),
-          ],
+          if (icon != null) ...[Icon(icon, size: 18, color: soulColor(p.primary)), const SizedBox(width: 8)],
           Text(
             title,
             style: TextStyle(
@@ -488,13 +433,7 @@ class SoulSectionTitle extends StatelessWidget {
 
 /// Empty state placeholder.
 class SoulEmptyState extends StatelessWidget {
-  const SoulEmptyState({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.message,
-    this.action,
-  });
+  const SoulEmptyState({super.key, required this.icon, required this.title, this.message, this.action});
 
   final IconData icon;
   final String title;
@@ -515,26 +454,17 @@ class SoulEmptyState extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: soulColor(p.text),
-              ),
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: soulColor(p.text)),
             ),
             if (message != null) ...[
               const SizedBox(height: 8),
               Text(
                 message!,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: soulColor(p.text).withValues(alpha: 0.7),
-                ),
+                style: TextStyle(color: soulColor(p.text).withValues(alpha: 0.7)),
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 20),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 20), action!],
           ],
         ),
       ),

@@ -1,0 +1,25 @@
+name: Checkout stollmly-base
+description: Checks out the private stollmly-base repository into ../stollmly-base for sibling path resolution.
+inputs:
+  ssh-key:
+    description: Read-only SSH deploy key for keusidan/stollmly-base
+    required: true
+  ref:
+    description: Git ref of stollmly-base to checkout
+    required: false
+    default: dev
+runs:
+  using: composite
+  steps:
+    - name: Checkout stollmly-base
+      uses: actions/checkout@v4
+      with:
+        repository: keusidan/stollmly-base
+        ref: ${{ inputs.ref }}
+        ssh-key: ${{ inputs.ssh-key }}
+        path: _stollmly_base
+    - name: Place stollmly-base at ../stollmly-base
+      shell: bash
+      run: |
+        rm -rf ../stollmly-base
+        mv _stollmly_base ../stollmly-base

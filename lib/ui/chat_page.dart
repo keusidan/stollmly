@@ -194,77 +194,77 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               if (_dramaMode && cast.isNotEmpty) _DramaHeroStage(session: s, speaker: cast.first),
               if (state.connection != ConnectionStatus.connected)
-              MaterialBanner(
-                content: Text(
-                  state.connection == ConnectionStatus.connecting ? 'LLM ホストに接続しています…' : 'LLM ホストに接続されていません',
-                ),
-                leading: const Icon(Icons.link_off),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectPage())),
-                    child: const Text('接続する'),
+                MaterialBanner(
+                  content: Text(
+                    state.connection == ConnectionStatus.connecting ? 'LLM ホストに接続しています…' : 'LLM ホストに接続されていません',
                   ),
-                ],
-              ),
-            Expanded(
-              child: ListView.builder(
-                reverse: true,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-                itemCount: messages.length,
-                itemBuilder: (context, i) {
-                  final index = messages.length - 1 - i;
-                  final m = messages[index];
-                  return _MessageBubble(
-                    key: ValueKey(m.id),
-                    session: s,
-                    message: m,
-                    isLast: index == messages.length - 1,
-                    generating: generating && index == messages.length - 1,
-                    onAction: (action) => _onMessageAction(state, s, m, action),
-                  );
-                },
-              ),
-            ),
-            if (!generating && messages.isNotEmpty && messages.last.role == MessageRole.user)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: TextButton.icon(
-                  onPressed: () =>
-                      _run(() => state.sendUserMessage(s, '', speaker: state.characterById(_nextSpeakerId))),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('応答を生成'),
-                ),
-              ),
-            if (_suggestions.isNotEmpty)
-              SizedBox(
-                height: 44,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  children: [
-                    for (final text in _suggestions)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: ActionChip(
-                          label: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 280),
-                            child: Text(text, overflow: TextOverflow.ellipsis),
-                          ),
-                          onPressed: () {
-                            _input.text = text;
-                            setState(() => _suggestions = const []);
-                            _focus.requestFocus();
-                          },
-                        ),
-                      ),
+                  leading: const Icon(Icons.link_off),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectPage())),
+                      child: const Text('接続する'),
+                    ),
                   ],
                 ),
+              Expanded(
+                child: ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+                  itemCount: messages.length,
+                  itemBuilder: (context, i) {
+                    final index = messages.length - 1 - i;
+                    final m = messages[index];
+                    return _MessageBubble(
+                      key: ValueKey(m.id),
+                      session: s,
+                      message: m,
+                      isLast: index == messages.length - 1,
+                      generating: generating && index == messages.length - 1,
+                      onAction: (action) => _onMessageAction(state, s, m, action),
+                    );
+                  },
+                ),
               ),
-            if (s.isGroup) _speakerPicker(cast),
-            _composer(state, s, generating),
-          ],
+              if (!generating && messages.isNotEmpty && messages.last.role == MessageRole.user)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        _run(() => state.sendUserMessage(s, '', speaker: state.characterById(_nextSpeakerId))),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('応答を生成'),
+                  ),
+                ),
+              if (_suggestions.isNotEmpty)
+                SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    children: [
+                      for (final text in _suggestions)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ActionChip(
+                            label: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 280),
+                              child: Text(text, overflow: TextOverflow.ellipsis),
+                            ),
+                            onPressed: () {
+                              _input.text = text;
+                              setState(() => _suggestions = const []);
+                              _focus.requestFocus();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              if (s.isGroup) _speakerPicker(cast),
+              _composer(state, s, generating),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -695,14 +695,10 @@ class _DramaHeroStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = soulPalette(context);
-    final lastAssistant = session.messages.reversed
-        .where((m) => m.role == MessageRole.character)
-        .firstOrNull;
+    final lastAssistant = session.messages.reversed.where((m) => m.role == MessageRole.character).firstOrNull;
     final parsed = ExpressionTagParser().parse(lastAssistant?.content ?? speaker.intro);
     final expression = parsed.primary ?? 'neutral';
-    final displayText = parsed.strippedText.trim().isEmpty
-        ? speaker.tagline
-        : parsed.strippedText.trim();
+    final displayText = parsed.strippedText.trim().isEmpty ? speaker.tagline : parsed.strippedText.trim();
 
     return GlassPanel(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
@@ -723,10 +719,7 @@ class _DramaHeroStage extends StatelessWidget {
                         speaker.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: soulColor(p.primary),
-                        ),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: soulColor(p.primary)),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -738,11 +731,7 @@ class _DramaHeroStage extends StatelessWidget {
                   displayText,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    color: soulColor(p.text),
-                  ),
+                  style: TextStyle(fontSize: 13, height: 1.45, color: soulColor(p.text)),
                 ),
               ],
             ),

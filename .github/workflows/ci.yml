@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 concurrency:
@@ -18,6 +18,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout stollmly-base
+        uses: ./.github/actions/checkout-base
+        with:
+          ssh-key: ${{ secrets.STOLLMLY_BASE_DEPLOY_KEY }}
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -30,9 +35,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze (observe-only)
+      - name: Analyze
         run: flutter analyze
-        continue-on-error: true
 
       - name: Run unit and widget tests
         run: flutter test

@@ -58,6 +58,11 @@ jobs:
             exit 1
           fi
 
+      - name: Checkout stollmly-base
+        uses: ./.github/actions/checkout-base
+        with:
+          ssh-key: ${{ secrets.STOLLMLY_BASE_DEPLOY_KEY }}
+
       - name: Prepare Flutter
         uses: ./.github/actions/prepare
 

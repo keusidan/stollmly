@@ -35,11 +35,7 @@ class HomePage extends StatelessWidget {
               titlePadding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 16),
               title: Text(
                 'Stollmly',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: scheme.onSurface,
-                  letterSpacing: -0.5,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface, letterSpacing: -0.5),
               ),
               background: DecoratedBox(
                 decoration: BoxDecoration(
@@ -62,10 +58,8 @@ class HomePage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
               child: Text(
                 '物語をはじめましょう',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
               ),
             ),
           ),
@@ -75,9 +69,7 @@ class HomePage extends StatelessWidget {
               trailing: recentSessions.length > 3
                   ? Text(
                       '${recentSessions.length}件',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
                     )
                   : null,
             ),
@@ -91,15 +83,11 @@ class HomePage extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, i) {
                     final session = recentSessions[i];
-                    final char = session.characterIds.isEmpty
-                        ? null
-                        : state.characterById(session.characterIds.first);
+                    final char = session.characterIds.isEmpty ? null : state.characterById(session.characterIds.first);
                     return _RecentSessionCard(
                       session: session,
                       character: char,
-                      onTap: char == null
-                          ? null
-                          : () => _openSession(context, session.id),
+                      onTap: char == null ? null : () => _openSession(context, session.id),
                     );
                   },
                 ),
@@ -132,9 +120,8 @@ class HomePage extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: _EmptyHomeState(
-                  onCreate: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const CharacterEditorPage()),
-                  ),
+                  onCreate: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CharacterEditorPage())),
                 ),
               ),
             )
@@ -148,16 +135,10 @@ class HomePage extends StatelessWidget {
                   crossAxisSpacing: 12,
                   childAspectRatio: 0.82,
                 ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) {
-                    final c = characters[i];
-                    return _CharacterCard(
-                      character: c,
-                      onTap: () => _startPlay(context, c),
-                    );
-                  },
-                  childCount: characters.length,
-                ),
+                delegate: SliverChildBuilderDelegate((context, i) {
+                  final c = characters[i];
+                  return _CharacterCard(character: c, onTap: () => _startPlay(context, c));
+                }, childCount: characters.length),
               ),
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -167,31 +148,21 @@ class HomePage extends StatelessWidget {
   }
 
   static List<ChatSession> _recentSessions(AppState state) {
-    final sessions = state.sessions.toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final sessions = state.sessions.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return sessions;
   }
 
   static void _startPlay(BuildContext context, Character character) {
     final state = AppScope.of(context);
-    final existing = state.sessions
-        .where((s) => s.characterIds.length == 1 && s.characterIds.first == character.id)
-        .toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final existing =
+        state.sessions.where((s) => s.characterIds.length == 1 && s.characterIds.first == character.id).toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final session = existing.isNotEmpty ? existing.first : state.newSession([character]);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChatPage(sessionId: session.id),
-      ),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: session.id)));
   }
 
   static void _openSession(BuildContext context, String sessionId) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ChatPage(sessionId: sessionId),
-      ),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: sessionId)));
   }
 }
 
@@ -209,12 +180,7 @@ class _SectionHeader extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
+              child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             ),
             ?trailing,
           ],
@@ -225,11 +191,7 @@ class _SectionHeader extends StatelessWidget {
 }
 
 class _RecentSessionCard extends StatelessWidget {
-  const _RecentSessionCard({
-    required this.session,
-    required this.character,
-    required this.onTap,
-  });
+  const _RecentSessionCard({required this.session, required this.character, required this.onTap});
 
   final ChatSession session;
   final Character? character;
@@ -271,9 +233,7 @@ class _RecentSessionCard extends StatelessWidget {
                           ),
                           Text(
                             _timeLabel(session.updatedAt.millisecondsSinceEpoch),
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                           ),
                         ],
                       ),
@@ -286,10 +246,7 @@ class _RecentSessionCard extends StatelessWidget {
                   preview,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.35,
-                      ),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
                 ),
               ],
             ),
@@ -341,10 +298,7 @@ class _CharacterCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      charColor.withValues(alpha: 0.28),
-                      scheme.secondaryContainer.withValues(alpha: 0.25),
-                    ],
+                    colors: [charColor.withValues(alpha: 0.28), scheme.secondaryContainer.withValues(alpha: 0.25)],
                   ),
                 ),
                 child: Center(
@@ -371,10 +325,8 @@ class _CharacterCard extends StatelessWidget {
                         summary,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              height: 1.35,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -384,11 +336,7 @@ class _CharacterCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Text(
                           'はじめる',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.primary,
-                          ),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.primary),
                         ),
                       ],
                     ),
@@ -419,10 +367,7 @@ class _EmptyHomeState extends StatelessWidget {
           children: [
             Icon(Icons.auto_awesome, size: 40, color: scheme.primary),
             const SizedBox(height: 12),
-            Text(
-              'キャラクターがいません',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
+            Text('キャラクターがいません', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Text(
               '最初のキャラクターを作って、会話を始めましょう。',
@@ -430,11 +375,7 @@ class _EmptyHomeState extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onCreate,
-              icon: const Icon(Icons.add),
-              label: const Text('キャラクターを作成'),
-            ),
+            FilledButton.icon(onPressed: onCreate, icon: const Icon(Icons.add), label: const Text('キャラクターを作成')),
           ],
         ),
       ),
@@ -487,12 +428,8 @@ class _AllCharactersBody extends StatelessWidget {
       itemCount: characters.length,
       itemBuilder: (context, i) {
         final c = characters[i];
-        return _CharacterCard(
-          character: c,
-          onTap: () => HomePage._startPlay(context, c),
-        );
+        return _CharacterCard(character: c, onTap: () => HomePage._startPlay(context, c));
       },
     );
   }
 }
-
