@@ -90,7 +90,7 @@ jobs:
 
   e2e-android:
     name: E2E Android (AVD API 34 + Tiny LLM)
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -135,14 +135,14 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          arch: x86_64
+          arch: arm64-v8a
           target: google_apis
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             adb reverse tcp:47320 tcp:47320 || true
-            flutter test integration_test/app_e2e_test.dart 2>&1 | tee build/e2e_logs/android_e2e.log
-            adb exec-out screencap -p > build/e2e_screenshots/android_e2e.png || true
+            flutter test integration_test/app_e2e_test.dart -d emulator-5554 2>&1 | tee build/e2e_logs/android_e2e.log
+            adb -s emulator-5554 exec-out screencap -p > build/e2e_screenshots/android_e2e.png || true
 
       - name: Upload Android E2E artifacts
         if: always()
