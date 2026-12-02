@@ -1,0 +1,153 @@
+name: E2E UI Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_mode:
+        description: 'Model backend mode (mock or ollama)'
+        required: false
+        default: 'mock'
+        type: choice
+        options:
+          - mock
+          - ollama
+  push:
+    branches: [dev]
+    paths:
+      - 'lib/**'
+      - 'integration_test/**'
+      - 'tool/e2e/**'
+      - '.github/workflows/e2e-ui-verify.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-linux:
+    name: E2E Linux (Xvfb + Tiny LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout stollmly-base
+        uses: ./.github/actions/checkout-base
+        with:
+          ssh-key: ${{ secrets.STOLLMLY_BASE_DEPLOY_KEY }}
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev xvfb imagemagick fonts-noto-cjk
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Start tiny LLM & stollmly-bridge, verify round-trip, run Linux integration test
+        run: |
+          mkdir -p build/e2e_logs build/e2e_screenshots
+          if [ "${{ inputs.model_mode || 'mock' }}" = "ollama" ]; then
+            curl -fsSL https://ollama.com/install.sh | sh
+            ollama serve > build/e2e_logs/ollama.log 2>&1 &
+            sleep 3
+            ollama pull smollm2:135m
+          else
+            node tool/e2e/tiny_llm_mock.mjs > build/e2e_logs/tiny_llm_mock.log 2>&1 &
+            sleep 1
+          fi
+          node ../stollmly-base/bridge/bin/stollmly-bridge.js --upstream http://127.0.0.1:11434/v1 > build/e2e_logs/bridge.log 2>&1 &
+          sleep 1
+          curl -fsS http://127.0.0.1:47320/api/v1/health | tee build/e2e_logs/health.json
+          curl -fsS -H "Content-Type: application/json" -X POST http://127.0.0.1:47320/api/v1/chat \
+            -d '{"messages":[{"role":"user","content":"ping"}],"stream":false}' | tee build/e2e_logs/chat.json
+          xvfb-run -a flutter test integration_test/app_e2e_test.dart -d linux 2>&1 | tee build/e2e_logs/linux_e2e.log
+
+      - name: Upload Linux E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-linux-artifacts
+          path: |
+            build/e2e_logs/
+            build/e2e_screenshots/
+
+  e2e-android:
+    name: E2E Android (AVD API 34 + Tiny LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout stollmly-base
+        uses: ./.github/actions/checkout-base
+        with:
+          ssh-key: ${{ secrets.STOLLMLY_BASE_DEPLOY_KEY }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Start tiny LLM & stollmly-bridge
+        run: |
+          mkdir -p build/e2e_logs build/e2e_screenshots
+          node tool/e2e/tiny_llm_mock.mjs > build/e2e_logs/tiny_llm_mock.log 2>&1 &
+          sleep 1
+          node ../stollmly-base/bridge/bin/stollmly-bridge.js --upstream http://127.0.0.1:11434/v1 > build/e2e_logs/bridge.log 2>&1 &
+          sleep 1
+          curl -fsS http://127.0.0.1:47320/api/v1/health | tee build/e2e_logs/health.json
+
+      - name: Run Android Emulator E2E test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb reverse tcp:47320 tcp:47320 || true
+            flutter test integration_test/app_e2e_test.dart 2>&1 | tee build/e2e_logs/android_e2e.log
+            adb exec-out screencap -p > build/e2e_screenshots/android_e2e.png || true
+
+      - name: Upload Android E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-android-artifacts
+          path: |
+            build/e2e_logs/
+            build/e2e_screenshots/
