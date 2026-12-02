@@ -1,0 +1,44 @@
+name: Publish release asset
+description: Upload a file to an existing draft release for a tag
+inputs:
+  tag:
+    description: Release tag
+    required: true
+  file:
+    description: Path to asset file
+    required: true
+  token:
+    description: GitHub token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify tag exists
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        git fetch --tags --force
+        if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+          echo "Tag ${TAG} does not exist" >&2
+          exit 1
+        fi
+    - name: Upload asset to draft release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+        FILE: ${{ inputs.file }}
+      run: |
+        set -euo pipefail
+        if [ ! -f "${FILE}" ]; then
+          echo "Asset not found: ${FILE}" >&2
+          exit 1
+        fi
+        is_draft=$(gh release view "${TAG}" --json isDraft --jq '.isDraft')
+        if [ "${is_draft}" != "true" ]; then
+          echo "Release ${TAG} is not a draft" >&2
+          exit 1
+        fi
+        gh release upload "${TAG}" "${FILE}" --clobber

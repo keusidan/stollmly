@@ -1,0 +1,88 @@
+name: Release Windows
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to rebuild
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Resolve tag
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG=""
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag != '' && steps.tag.outputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Verify tag exists when publishing
+        if: ${{ steps.tag.outputs.tag != '' }}
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "Tag ${TAG} does not exist" >&2
+            exit 1
+          fi
+
+      - name: Prepare Flutter
+        uses: ./.github/actions/prepare
+
+      - name: Build Windows
+        run: flutter build windows --release
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/windows/x64/runner && powershell -Command "Compress-Archive -Path Release/* -DestinationPath ../../../../windows-release.zip -Force"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: windows-release.zip
+          if-no-files-found: error
+
+      - name: Publish to draft release
+        if: ${{ steps.tag.outputs.tag != '' }}
+        uses: ./.github/actions/publish
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          file: windows-release.zip
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,50 @@
+name: Bot
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: bot-${{ github.workflow }}-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    name: Run bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      ${{ github.event.sender.type != 'Bot' &&
+          !endsWith(github.event.sender.login, '[bot]') &&
+          ((github.event.comment.body != null && contains(github.event.comment.body, '@stollmly-bot')) ||
+           (github.event.issue.body != null && contains(github.event.issue.body, '@stollmly-bot')) ||
+           (github.event.pull_request.body != null && contains(github.event.pull_request.body, '@stollmly-bot'))) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run bot (dry-run by default)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          MODEL_NAME: ${{ vars.MODEL_NAME || 'gpt-4o-mini' }}
+          BOT_DRY_RUN: ${{ vars.BOT_DRY_RUN || 'true' }}
+        run: dart run tool/bot/bot.dart
