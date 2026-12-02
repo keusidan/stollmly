@@ -109,7 +109,9 @@ class BotPolicy {
       }
     }
     final baseName = normalized.split('/').last;
-    if (baseName == '.env' || baseName.startsWith('.env.')) {
+    if (baseName == '.env' ||
+        baseName.startsWith('.env.') ||
+        baseName == 'key.properties') {
       return true;
     }
     for (final suffix in permanentlyForbiddenSuffixes) {

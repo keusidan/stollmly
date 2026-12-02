@@ -1,202 +1,288 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
-import '../models.dart';
+import '../net/host_client.dart';
+import '../update/updater.dart';
 import 'widgets.dart';
-import 'package:stollmly_base/stollmly_base.dart';
 
-/// Connection and host management page.
-class ConnectPage extends StatelessWidget {
+/// LAN 上の stollmly-host を一覧表示し、タップ 1 回で接続する画面。
+class ConnectPage extends StatefulWidget {
   const ConnectPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final p = soulPalette(context);
-    final state = AppScope.of(context);
+  State<ConnectPage> createState() => _ConnectPageState();
+}
 
-    return SoulBackdrop(
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Connect'),
-          backgroundColor: Colors.transparent,
-          foregroundColor: soulColor(p.text),
-          elevation: 0,
-        ),
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildConnectionStatus(context, state),
-              const SizedBox(height: 24),
-              _buildScanButton(context, state),
-              const SizedBox(height: 24),
-              Expanded(
-                child: _buildHostsList(context, state),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+class _ConnectPageState extends State<ConnectPage> {
+  final Map<String, HostInfo> _found = {};
+  double? _progress;
+  String? _connectingId;
+  final _manualAddress = TextEditingController();
+  final _manualPort = TextEditingController(text: '$defaultHostPort');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
   }
 
-  Widget _buildConnectionStatus(BuildContext context, AppState state) {
-    final p = soulPalette(context);
-    final host = state.activeConnection?.host;
-    final connected = host != null;
-
-    return GlassPanel(
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: soulColor(p.card),
-          borderRadius: BorderRadius.circular(p.radiusMd),
-          border: Border.all(
-            color: connected
-                ? soulColor(p.primary).withValues(alpha: 0.4)
-                : soulColor(p.text).withValues(alpha: 0.2),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-              color: connected ? soulColor(p.secondary) : soulColor(p.text).withValues(alpha: 0.5),
-              size: 24,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    connected ? '接続中' : '未接続',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: soulColor(p.text),
-                    ),
-                  ),
-                  if (connected)
-                    Text(
-                      host.name.isNotEmpty ? host.name : host.address,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: soulColor(p.text).withValues(alpha: 0.7),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (connected)
-              FilledButton(
-                onPressed: () => state.disconnect(),
-                style: FilledButton.styleFrom(
-                  backgroundColor: soulColor(p.secondary),
-                ),
-                child: const Text('切断'),
-              ),
-          ],
-        ),
-      ),
-    );
+  @override
+  void dispose() {
+    _manualAddress.dispose();
+    _manualPort.dispose();
+    super.dispose();
   }
 
-  Widget _buildScanButton(BuildContext context, AppState state) {
-    final p = soulPalette(context);
-
-    return FilledButton.icon(
-      onPressed: () async {
-        await state.discoverHosts();
+  Future<void> _scan() async {
+    if (_progress != null) return;
+    setState(() {
+      _found.clear();
+      _progress = 0;
+    });
+    await AppScope.read(context).discover(
+      onFound: (h) {
+        if (mounted) setState(() => _found[h.id] = h);
       },
-      icon: const Icon(Icons.radar),
-      label: const Text('スキャン'),
-      style: FilledButton.styleFrom(
-        backgroundColor: soulColor(p.primary),
-      ),
+      onProgress: (p) {
+        if (mounted) setState(() => _progress = p);
+      },
     );
+    if (mounted) setState(() => _progress = null);
   }
 
-  Widget _buildHostsList(BuildContext context, AppState state) {
-    final p = soulPalette(context);
-    final hosts = state.availableHosts;
-
-    if (hosts.isEmpty) {
-      return SoulEmptyState(
-        icon: Icons.dns_outlined,
-        title: 'ホストが見つかりません',
-        message: '「スキャン」を押してネットワーク上のホストを検索してください。',
-      );
+  Future<void> _connect(HostInfo info) async {
+    final state = AppScope.read(context);
+    if (!info.compatible) {
+      showError(context, 'ホストのバージョンが合いません (protocol ${info.protocol})。アプリとホストを最新にしてください。');
+      return;
     }
+    String? token;
+    final saved = state.settings.hosts.where((h) => h.id == info.id).firstOrNull;
+    if (info.authRequired && (saved?.token == null)) {
+      token = await _askToken(info);
+      if (token == null) return;
+    }
+    setState(() => _connectingId = info.id);
+    try {
+      await state.connectTo(info, token: token);
+      if (mounted) showInfo(context, '「${info.name}」に接続しました');
+    } on HostException catch (e) {
+      if (!mounted) return;
+      if (e.unauthorized) {
+        final retry = await _askToken(info);
+        if (retry != null) {
+          try {
+            await state.connectTo(info, token: retry);
+          } catch (e) {
+            if (mounted) showError(context, e);
+          }
+        }
+      } else {
+        showError(context, e);
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _connectingId = null);
+    }
+  }
 
-    return ListView.builder(
-      itemCount: hosts.length,
-      itemBuilder: (ctx, idx) {
-        final host = hosts[idx];
-        final connected = state.activeConnection?.host?.address == host.address;
+  Future<String?> _askToken(HostInfo info) async {
+    final controller = TextEditingController();
+    final token = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('「${info.name}」のトークン'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(helperText: 'ホスト側で --token に指定した文字列'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('接続')),
+        ],
+      ),
+    );
+    controller.dispose();
+    return (token == null || token.isEmpty) ? null : token;
+  }
 
-        return GlassPanel(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
-              color: soulColor(p.card),
-              borderRadius: BorderRadius.circular(p.radiusMd),
-              border: Border.all(
-                color: connected
-                    ? soulColor(p.primary).withValues(alpha: 0.5)
-                    : soulColor(p.text).withValues(alpha: 0.1),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.computer,
-                  color: connected ? soulColor(p.primary) : soulColor(p.text).withValues(alpha: 0.6),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
+  Future<void> _connectManual() async {
+    final state = AppScope.read(context);
+    final port = int.tryParse(_manualPort.text.trim()) ?? defaultHostPort;
+    try {
+      final info = await state.probeManual(_manualAddress.text, port);
+      setState(() => _found[info.id] = info);
+      await _connect(info);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final active = state.activeHost;
+    final scanning = _progress != null;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('LLM ホストに接続')),
+      body: RefreshIndicator(
+        onRefresh: _scan,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (active != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        host.name.isNotEmpty ? host.name : host.address,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: soulColor(p.text),
-                        ),
+                      Row(
+                        children: [
+                          Icon(
+                            state.connection == ConnectionStatus.connected ? Icons.check_circle : Icons.error_outline,
+                            color: state.connection == ConnectionStatus.connected
+                                ? Colors.green
+                                : theme.colorScheme.error,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(active.name, style: theme.textTheme.titleMedium)),
+                          TextButton(
+                            onPressed: state.connection == ConnectionStatus.connecting ? null : () => state.reconnect(),
+                            child: const Text('再接続'),
+                          ),
+                        ],
                       ),
-                      Text(
-                        host.address,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: soulColor(p.text).withValues(alpha: 0.6),
+                      Text('${active.address}:${active.port}', style: theme.textTheme.bodySmall),
+                      if (state.connectionError != null && state.connection == ConnectionStatus.error)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(state.connectionError!, style: TextStyle(color: theme.colorScheme.error)),
                         ),
+                      if (state.models.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: state.models.contains(state.settings.model) ? state.settings.model : null,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: '使うモデル', border: OutlineInputBorder()),
+                          items: [for (final m in state.models) DropdownMenuItem(value: m, child: Text(m))],
+                          onChanged: (m) => m == null ? null : state.selectModel(m),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(child: Text('見つかったホスト', style: theme.textTheme.titleMedium)),
+                TextButton.icon(
+                  onPressed: scanning ? null : _scan,
+                  icon: const Icon(Icons.radar),
+                  label: Text(scanning ? '探しています…' : 'もう一度探す'),
+                ),
+              ],
+            ),
+            if (scanning) LinearProgressIndicator(value: _progress == 0 ? null : _progress),
+            const SizedBox(height: 8),
+            if (_found.isEmpty && !scanning)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('ホストが見つかりませんでした。次を確認してください:'),
+                      const SizedBox(height: 8),
+                      const Text('1. LLM が入っている PC で stollmly-host を起動している'),
+                      const Text('2. スマホと PC が同じ Wi-Fi / LAN につながっている'),
+                      const Text('3. PC のファイアウォールで TCP 47320 と UDP 47321 を許可している'),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: () => launchUrl(
+                          Uri.parse('https://github.com/$updateRepo#llm-ホストのセットアップ'),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Icons.help_outline),
+                        label: const Text('セットアップ手順を開く'),
                       ),
                     ],
                   ),
                 ),
-                if (connected)
-                  FilledButton(
-                    onPressed: () => state.disconnect(),
-                    child: const Text('切断'),
-                  )
-                else
-                  FilledButton(
-                    onPressed: () async {
-                      try {
-                        await state.connect(host);
-                      } catch (e) {
-                        showError(context, e);
-                      }
-                    },
-                    child: const Text('接続'),
-                  ),
+              ),
+            for (final h in _found.values)
+              Card(
+                child: ListTile(
+                  leading: Icon(switch (h.os) {
+                    'linux' => Icons.computer,
+                    'macos' => Icons.laptop_mac,
+                    'windows' => Icons.desktop_windows,
+                    _ => Icons.dns,
+                  }),
+                  title: Text(h.name),
+                  subtitle: Text('${h.address}  ·  ${h.os}  ·  v${h.version}${h.authRequired ? '  ·  🔒' : ''}'),
+                  trailing: _connectingId == h.id
+                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                      : (active?.id == h.id && state.connection == ConnectionStatus.connected)
+                      ? const Icon(Icons.check, color: Colors.green)
+                      : const Icon(Icons.chevron_right),
+                  onTap: _connectingId == null ? () => _connect(h) : null,
+                ),
+              ),
+            const SizedBox(height: 24),
+            ExpansionTile(
+              title: const Text('IP アドレスを直接入力'),
+              childrenPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: _manualAddress,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'IP アドレス', hintText: '192.168.1.10'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _manualPort,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'ポート'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(onPressed: _connectManual, child: const Text('接続')),
+                  ],
+                ),
               ],
             ),
-          ),
-        );
-      },
+            if (state.settings.hosts.isNotEmpty)
+              ExpansionTile(
+                title: const Text('保存済みのホスト'),
+                children: [
+                  for (final h in state.settings.hosts)
+                    ListTile(
+                      title: Text(h.name),
+                      subtitle: Text('${h.address}:${h.port}'),
+                      trailing: IconButton(
+                        tooltip: '削除',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => state.forgetHost(h),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

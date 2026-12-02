@@ -8,7 +8,6 @@ import 'ui/characters_page.dart';
 import 'ui/home_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/talks_page.dart';
-import 'ui/update_page.dart';
 import 'ui/widgets.dart';
 
 Future<void> main() async {
@@ -21,8 +20,6 @@ Future<void> main() async {
   runApp(StollmlyApp(state: state));
   await state.startup();
 }
-
-const _fontFamily = 'NotoSansJP';
 
 class StollmlyApp extends StatelessWidget {
   const StollmlyApp({super.key, required this.state});
@@ -121,7 +118,7 @@ class StollmlyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppScope(
-      notifier: state,
+      state: state,
       child: Builder(
         builder: (context) {
           final appState = AppScope.of(context);

@@ -88,16 +88,18 @@ class HomePage extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   scrollDirection: Axis.horizontal,
                   itemCount: recentSessions.length.clamp(0, 10),
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (context, i) {
                     final session = recentSessions[i];
-                    final char = state.characterById(session.characterId);
+                    final char = session.characterIds.isEmpty
+                        ? null
+                        : state.characterById(session.characterIds.first);
                     return _RecentSessionCard(
                       session: session,
                       character: char,
                       onTap: char == null
                           ? null
-                          : () => _openSession(context, char, session.id),
+                          : () => _openSession(context, session.id),
                     );
                   },
                 ),
@@ -164,26 +166,30 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  static List<Session> _recentSessions(AppState state) {
-    final sessions = state.sessions.where((s) => !s.archived).toList()
+  static List<ChatSession> _recentSessions(AppState state) {
+    final sessions = state.sessions.toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return sessions;
   }
 
   static void _startPlay(BuildContext context, Character character) {
     final state = AppScope.of(context);
-    final session = state.openOrCreateSession(character);
+    final existing = state.sessions
+        .where((s) => s.characterIds.length == 1 && s.characterIds.first == character.id)
+        .toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final session = existing.isNotEmpty ? existing.first : state.newSession([character]);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChatPage(character: character, sessionId: session.id),
+        builder: (_) => ChatPage(sessionId: session.id),
       ),
     );
   }
 
-  static void _openSession(BuildContext context, Character character, String sessionId) {
+  static void _openSession(BuildContext context, String sessionId) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChatPage(character: character, sessionId: sessionId),
+        builder: (_) => ChatPage(sessionId: sessionId),
       ),
     );
   }
@@ -210,7 +216,7 @@ class _SectionHeader extends StatelessWidget {
                     ),
               ),
             ),
-            if (trailing != null) trailing!,
+            ?trailing,
           ],
         ),
       ),
@@ -225,7 +231,7 @@ class _RecentSessionCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final Session session;
+  final ChatSession session;
   final Character? character;
   final VoidCallback? onTap;
 
@@ -233,7 +239,7 @@ class _RecentSessionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final title = character?.name ?? '不明なキャラクター';
-    final last = session.lastMessage?.text;
+    final last = session.messages.lastOrNull?.content;
     final preview = (last == null || last.trim().isEmpty)
         ? (session.title.isEmpty ? '新しい会話' : session.title)
         : last.replaceAll('\n', ' ').trim();
@@ -264,7 +270,7 @@ class _RecentSessionCard extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           Text(
-                            _timeLabel(session.updatedAt),
+                            _timeLabel(session.updatedAt.millisecondsSinceEpoch),
                             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                   color: scheme.onSurfaceVariant,
                                 ),
@@ -317,9 +323,9 @@ class _CharacterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final charColor = Color(character.colorValue);
-    final summary = character.summary.trim().isNotEmpty
-        ? character.summary.trim()
-        : character.greeting.replaceAll('\n', ' ').trim();
+    final summary = character.tagline.trim().isNotEmpty
+        ? character.tagline.trim()
+        : character.intro.replaceAll('\n', ' ').trim();
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -483,14 +489,7 @@ class _AllCharactersBody extends StatelessWidget {
         final c = characters[i];
         return _CharacterCard(
           character: c,
-          onTap: () {
-            final session = state.openOrCreateSession(c);
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChatPage(character: c, sessionId: session.id),
-              ),
-            );
-          },
+          onTap: () => HomePage._startPlay(context, c),
         );
       },
     );

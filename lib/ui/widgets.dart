@@ -116,98 +116,93 @@ class SoulBackdrop extends StatelessWidget {
   }
 }
 
-/// Avatar for a character, with image or initial fallback.
+/// Avatar for a character, with pastel glow and initial/emoji fallback.
 class CharacterAvatar extends StatelessWidget {
-  const CharacterAvatar({super.key, required this.character, this.radius = 20});
+  const CharacterAvatar(this.character, {super.key, this.radius = 22});
 
-  final Character character;
+  final Character? character;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
     final p = soulPalette(context);
-    final url = character.avatarUrl;
-    final bg = Color(character.avatarColor);
-    final initial = character.name.isEmpty
+    final c = character;
+    final color = Color(c?.colorValue ?? p.primary);
+    final label = (c == null)
         ? '?'
-        : String.fromCharCode(character.name.runes.first).toUpperCase();
-    final hasImage = url != null && url.trim().isNotEmpty;
+        : c.avatar.trim().isNotEmpty
+            ? c.avatar.trim()
+            : (c.name.trim().isNotEmpty ? c.name.trim().characters.first : '?');
     return Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: soulColor(p.primary).withValues(alpha: 0.20),
-            blurRadius: radius * 0.8,
+            color: color.withValues(alpha: 0.25),
+            blurRadius: radius * 0.7,
             offset: const Offset(0, 2),
           ),
         ],
       ),
       child: CircleAvatar(
         radius: radius,
-        backgroundColor: bg,
-        backgroundImage: hasImage ? NetworkImage(url) : null,
-        onBackgroundImageError: hasImage ? (_, __) {} : null,
-        child: hasImage
-            ? null
-            : Text(
-                initial,
-                style: TextStyle(
-                  fontSize: radius * 0.8,
-                  fontWeight: FontWeight.w700,
-                  color: soulColor(p.text).withValues(alpha: 0.9),
-                ),
-              ),
+        backgroundColor: color.withValues(alpha: 0.20),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: radius * 0.85,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
       ),
     );
   }
 }
 
-/// Renders roleplay text: *action* becomes italic.
+/// `*描写*` を斜体・淡色で、台詞を通常色で表示する (アスタリスク記法)。
 class RoleplayText extends StatelessWidget {
   const RoleplayText(this.text, {super.key, this.style});
 
   final String text;
   final TextStyle? style;
 
+  static final _pattern = RegExp(r'\*([^*\n]*)(?:\*|$)', multiLine: true);
+
   @override
   Widget build(BuildContext context) {
     final p = soulPalette(context);
-    final baseStyle = (style ?? DefaultTextStyle.of(context).style).copyWith(
+    final base = (style ?? DefaultTextStyle.of(context).style).copyWith(
       color: (style?.color) ?? soulColor(p.text),
       height: 1.5,
     );
-    final spans = <InlineSpan>[];
-    final regex = RegExp(r'\*([^*]+)\*');
-    int last = 0;
-    for (final m in regex.allMatches(text)) {
+    final narration = base.copyWith(
+      fontStyle: FontStyle.italic,
+      color: soulColor(p.secondary).withValues(alpha: 0.85),
+    );
+    final spans = <TextSpan>[];
+    var last = 0;
+    for (final m in _pattern.allMatches(text)) {
       if (m.start > last) {
         spans.add(TextSpan(text: text.substring(last, m.start)));
       }
-      spans.add(TextSpan(
-        text: m.group(1),
-        style: baseStyle.copyWith(
-          fontStyle: FontStyle.italic,
-          color: soulColor(p.secondary),
-        ),
-      ));
+      if (m.group(1)!.isNotEmpty) {
+        spans.add(TextSpan(text: m.group(1), style: narration));
+      }
       last = m.end;
     }
     if (last < text.length) {
       spans.add(TextSpan(text: text.substring(last)));
     }
-    if (spans.isEmpty) {
-      spans.add(TextSpan(text: text));
-    }
-    return SelectableText.rich(
-      TextSpan(style: baseStyle, children: spans),
-    );
+    return Text.rich(TextSpan(style: base, children: spans));
   }
 }
 
 /// Small connection status chip showing active host.
 class ConnectionChip extends StatelessWidget {
-  const ConnectionChip({super.key});
+  const ConnectionChip({super.key, this.onTap});
+
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -219,27 +214,34 @@ class ConnectionChip extends StatelessWidget {
         ? (host?.name.isNotEmpty == true ? host!.name : (host?.address ?? '接続中'))
         : '未接続';
     final color = connected ? soulColor(p.secondary) : soulColor(p.text).withValues(alpha: 0.5);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(p.radiusMd),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-            size: 14,
-            color: color,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(p.radiusMd),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
           ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                size: 14,
+                color: color,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -341,8 +343,9 @@ class SoulChip extends StatelessWidget {
 
 /// Shows a confirmation dialog and returns true when confirmed.
 Future<bool> confirm(
-  BuildContext context, {
-  required String message,
+  BuildContext context,
+  String title,
+  String message, {
   String ok = 'OK',
   bool danger = false,
 }) async {
@@ -354,6 +357,7 @@ Future<bool> confirm(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(p.radiusLg),
       ),
+      title: Text(title, style: TextStyle(color: soulColor(p.text))),
       content: Text(
         message,
         style: TextStyle(color: soulColor(p.text)),
@@ -376,6 +380,22 @@ Future<bool> confirm(
     ),
   );
   return result == true;
+}
+
+/// Shows an informational snackbar.
+void showInfo(BuildContext context, String message) {
+  final p = soulPalette(context);
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      backgroundColor: soulColor(p.card),
+      content: Text(message, style: TextStyle(color: soulColor(p.text))),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(p.radiusMd),
+        side: BorderSide(color: soulColor(p.secondary).withValues(alpha: 0.35)),
+      ),
+    ),
+  );
 }
 
 /// Shows an error snackbar.
