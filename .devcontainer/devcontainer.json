@@ -1,0 +1,37 @@
+{
+  "name": "stollmly Codespaces E2E",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "forwardPorts": [
+    6080,
+    47320,
+    11434,
+    8000
+  ],
+  "portsAttributes": {
+    "6080": {
+      "label": "noVNC Desktop",
+      "onAutoForward": "openBrowser"
+    },
+    "8000": {
+      "label": "SillyTavern (optional)"
+    },
+    "11434": {
+      "label": "Ollama"
+    },
+    "47320": {
+      "label": "stollmly-bridge"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  }
+}
+
