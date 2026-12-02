@@ -89,9 +89,9 @@ jobs:
             build/e2e_screenshots/
 
   e2e-android:
-    name: E2E Android (AVD API 34 + Tiny LLM)
+    name: E2E Android (AVD API 31 + Tiny LLM)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       ANDROID_I_WANT_MY_TCG: 'yes'
     steps:
@@ -136,15 +136,15 @@ jobs:
       - name: Run Android Emulator E2E test
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 31
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
           emulator-boot-timeout: 1200
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 2048
           script: |
             adb reverse tcp:47320 tcp:47320 || true
-            flutter test integration_test/app_e2e_test.dart -d emulator-5554 2>&1 | tee build/e2e_logs/android_e2e.log
+            flutter test integration_test/app_e2e_test.dart -d emulator-5554 --no-enable-impeller --timeout 15m 2>&1 | tee build/e2e_logs/android_e2e.log
             adb -s emulator-5554 exec-out screencap -p > build/e2e_screenshots/android_e2e.png || true
 
       - name: Upload Android E2E artifacts
