@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../models.dart';
 import 'widgets.dart';
-import 'package:stollmly_base/stollmly_base.dart';
+import 'package:stollmly_base/stollmly_base.dart' as stollmly_base;
 import 'character_editor.dart';
 
 /// Characters management page.

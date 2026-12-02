@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import 'character_editor.dart';
 import 'widgets.dart';
-import 'package:stollmly_base/stollmly_base.dart';
-import 'chat_page.dart';
 
 /// Characters browsing page.
 class CharactersPage extends StatelessWidget {
@@ -15,50 +14,54 @@ class CharactersPage extends StatelessWidget {
     final p = soulPalette(context);
     final state = AppScope.of(context);
 
-    return SoulBackdrop(
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Characters'),
-          backgroundColor: Colors.transparent,
-          foregroundColor: soulColor(p.text),
-          elevation: 0,
-        ),
-        body: Padding(
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
           padding: const EdgeInsets.all(16),
-          child: GridView.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.85,
-            ),
-            itemCount: state.personas.length,
-            itemBuilder: (ctx, idx) {
-              final character = state.personas.values.elementAt(idx);
-              return _CharacterCard(character: character);
-            },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('キャラクター', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.85,
+                  ),
+                  itemCount: state.characters.length,
+                  itemBuilder: (context, idx) {
+                    final character = state.characters[idx];
+                    return _CharacterCard(character: character);
+                  },
+                ),
+              ),
+            ],
           ),
         ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: () {
-            // Add a new character and open it
-            final c = Character(
-              id: newId(),
-              name: '',
-              avatarColor: soulColor(p.primary).value,
-              lorebook: '',
-              systemPrompt: '',
-            );
-            state.upsertPersona(c);
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ChatPage(sessionId: 'new'),
-              ),
-            );
-          },
-          child: const Icon(Icons.add),
-        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () async {
+          final c = Character(
+            id: newId(),
+            name: '',
+            avatarColor: soulColor(p.primary).value,
+            lorebook: '',
+            systemPrompt: '',
+          );
+          state.upsertCharacter(c);
+          final saved = await Navigator.push<Character>(
+            context,
+            MaterialPageRoute(builder: (_) => CharacterEditor(character: c)),
+          );
+          if (!context.mounted) return;
+          if (saved != null) {
+            state.upsertCharacter(saved);
+          }
+        },
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -66,7 +69,6 @@ class CharactersPage extends StatelessWidget {
 
 class _CharacterCard extends StatelessWidget {
   const _CharacterCard({required this.character});
-
   final Character character;
 
   @override
@@ -74,77 +76,74 @@ class _CharacterCard extends StatelessWidget {
     final p = soulPalette(context);
     final state = AppScope.of(context);
 
-    return GlassPanel(
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: soulColor(p.card),
-          borderRadius: BorderRadius.circular(p.radiusMd),
-          border: Border.all(color: soulColor(p.primary).withValues(alpha: 0.15)),
-        ),
-        child: InkWell(
-          onTap: () {
-            // Start or continue chat with this character
-            // For now, navigate to a chat session page
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ChatPage(sessionId: 'session-${character.id}'),
-              ),
-            );
-          },
+    return GestureDetector(
+      onTap: () async {
+        final saved = await Navigator.push<Character>(
+          context,
+          MaterialPageRoute(builder: (_) => CharacterEditor(character: character)),
+        );
+        if (!context.mounted) return;
+        if (saved != null) {
+          state.upsertCharacter(saved);
+        }
+      },
+      child: GlassPanel(
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                soulColor(p.surface).withValues(alpha: 0.95),
+                soulColor(p.surfaceContainer).withValues(alpha: 0.9),
+              ],
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: Text(
-                      character.name.isNotEmpty ? character.name : '無名',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: soulColor(p.text),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              CharacterAvatar(character: character, radius: 32),
-              const Spacer(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      character.name.isNotEmpty ? character.name : '無名',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: soulColor(p.text).withValues(alpha: 0.7),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          final confirmed = await confirm(
-                            context,
-                            message: 'このキャラクターを削除してもよろしいですか？',
-                          );
-                          if (confirmed) {
-                            state.deleteCharacter(character);
-                          }
-                        },
-                      ),
+                  CharacterAvatar(character: character, size: 44),
+                  const Spacer(),
+                  PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      if (v == 'delete') {
+                        final ok = await showConfirmDialog(
+                          context,
+                          title: 'キャラクターを削除',
+                          message: '${character.displayName}を削除しますか？',
+                        );
+                        if (ok == true && context.mounted) {
+                          state.deleteCharacter(character.id);
+                        }
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'delete', child: Text('削除')),
                     ],
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                character.displayName,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 4),
+              Expanded(
+                child: Text(
+                  character.tagline.isNotEmpty ? character.tagline : (character.systemPrompt.isNotEmpty ? character.systemPrompt : '説明なし'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: soulColor(p.text).withValues(alpha: 0.7),
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
@@ -153,3 +152,4 @@ class _CharacterCard extends StatelessWidget {
     );
   }
 }
+
