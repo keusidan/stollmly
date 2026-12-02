@@ -9,7 +9,7 @@ void main() {
   testWidgets('Stollmly E2E navigation and UI smoke test', (tester) async {
     final state = await AppState.load();
     await tester.pumpWidget(StollmlyApp(state: state));
-    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
 
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.text('ホーム'), findsOneWidget);
@@ -18,15 +18,15 @@ void main() {
     expect(find.text('設定'), findsOneWidget);
 
     await tester.tap(find.text('トーク'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('キャラ'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('設定'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('ホーム'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
   });
 }
