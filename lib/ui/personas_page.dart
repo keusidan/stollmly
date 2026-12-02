@@ -1,101 +1,160 @@
 import 'package:flutter/material.dart';
 
+import '../app_state.dart';
 import '../models.dart';
 import 'widgets.dart';
+import 'package:stollmly_base/stollmly_base.dart';
+import 'character_editor.dart';
 
-/// トークプロフィール (ユーザー側のペルソナ) の管理。複数作ってトークごとに切り替えられる。
+/// Characters management page.
 class PersonasPage extends StatelessWidget {
   const PersonasPage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final p = soulPalette(context);
     final state = AppScope.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('トークプロフィール')),
-      floatingActionButton: FloatingActionButton(onPressed: () => _edit(context, null), child: const Icon(Icons.add)),
-      body: ListView(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('キャラクターから見た「あなた」の設定です。名前・年齢・性格・キャラとの関係などを書くと、AI がそれに合わせて接してくれます。'),
-          ),
-          for (final p in state.personas)
-            ListTile(
-              leading: Icon(state.settings.defaultPersonaId == p.id ? Icons.star : Icons.person_outline),
-              title: Text(p.name.isEmpty ? '(名前なし)' : p.name),
-              subtitle: Text(
-                p.description.isEmpty ? '(説明なし)' : p.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () => _edit(context, p),
-              trailing: PopupMenuButton<String>(
-                onSelected: (v) async {
-                  if (v == 'default') {
-                    state.settings.defaultPersonaId = p.id;
-                    state.commit();
-                  } else if (v == 'delete' && await confirm(context, '削除', '「${p.name}」を削除しますか？', ok: '削除')) {
-                    state.deletePersona(p);
-                  }
+
+    return SoulBackdrop(
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Characters'),
+          backgroundColor: Colors.transparent,
+          foregroundColor: soulColor(p.text),
+          elevation: 0,
+        ),
+        body: state.personas.isEmpty
+            ? SoulEmptyState(
+                icon: Icons.person_outline,
+                title: 'キャラクターがいません',
+                message: '新しいキャラクターを追加して会話を開始できます。',
+              )
+            : GridView.builder(
+                padding: const EdgeInsets.all(16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 0.85,
+                ),
+                itemCount: state.personas.length,
+                itemBuilder: (ctx, idx) {
+                  final character = state.personas.values.elementAt(idx);
+                  return _CharacterCard(character: character);
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'default', child: Text('既定にする')),
-                  PopupMenuItem(value: 'delete', child: Text('削除')),
-                ],
               ),
-            ),
-        ],
+        floatingActionButton: FloatingActionButton(
+          onPressed: () => state.upsertPersona(Character(
+            id: newId(),
+            name: '',
+            avatarColor: soulColor(p.primary).value,
+            lorebook: '',
+            systemPrompt: '',
+          )),
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }
+}
 
-  Future<void> _edit(BuildContext context, Persona? original) async {
-    final persona = original ?? Persona();
-    final name = TextEditingController(text: persona.name);
-    final description = TextEditingController(text: persona.description);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(original == null ? 'プロフィールを作成' : 'プロフィールを編集'),
-        content: SizedBox(
-          width: 520,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: '名前 (キャラからの呼ばれ方)'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: description,
-                minLines: 4,
-                maxLines: 10,
-                maxLength: 2000,
-                decoration: const InputDecoration(
-                  labelText: '設定',
-                  hintText: '例: 17 歳の高校 2 年生。ミオの幼なじみ。少し鈍感。',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
+class _CharacterCard extends StatelessWidget {
+  const _CharacterCard({required this.character});
+
+  final Character character;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = soulPalette(context);
+
+    return GlassPanel(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: soulColor(p.card),
+          borderRadius: BorderRadius.circular(p.radiusMd),
+          border: Border.all(color: soulColor(p.primary).withValues(alpha: 0.15)),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('キャンセル')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
-        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    character.name.isNotEmpty ? character.name : '無名',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: soulColor(p.text),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  onSelected: (value) async {
+                    if (value == 'edit') {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CharacterEditor(
+                            character: character,
+                            onSaved: () => Navigator.pop(context),
+                          ),
+                        ),
+                      );
+                      if (result == true) {
+                        // Re-fetch
+                        if (mounted) setState(() {});
+                      }
+                    } else if (value == 'delete') {
+                      final confirmed = await confirm(
+                        context,
+                        message: 'このキャラクターを削除してもよろしいですか？',
+                      );
+                      if (confirmed) {
+                        state.deleteCharacter(character);
+                        if (mounted) setState(() {});
+                      }
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [Icon(Icons.edit), Text(' 編集')],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [Icon(Icons.delete), Text(' 削除')],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                CharacterAvatar(character: character, radius: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    character.name.isNotEmpty ? character.name : '無名',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: soulColor(p.text).withValues(alpha: 0.7),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
-    if (ok == true && context.mounted) {
-      persona
-        ..name = name.text.trim()
-        ..description = description.text.trim();
-      final state = AppScope.read(context);
-      state.settings.defaultPersonaId ??= persona.id;
-      state.upsertPersona(persona);
-    }
-    name.dispose();
-    description.dispose();
   }
 }
