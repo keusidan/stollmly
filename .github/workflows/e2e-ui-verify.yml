@@ -138,6 +138,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             adb reverse tcp:47320 tcp:47320 || true
             flutter test integration_test/app_e2e_test.dart 2>&1 | tee build/e2e_logs/android_e2e.log
