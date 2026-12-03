@@ -160,7 +160,13 @@ class RoleplayText extends StatelessWidget {
       color: (style?.color) ?? soulColor(p.text),
       height: 1.5,
     );
-    final narration = base.copyWith(fontStyle: FontStyle.italic, color: soulColor(p.secondary).withValues(alpha: 0.85));
+    // 淡い背景では副色のままだと読めないので、本文色に寄せて濃くする
+    final narration = base.copyWith(
+      fontStyle: FontStyle.italic,
+      color: Theme.of(context).brightness == Brightness.light
+          ? Color.lerp(soulColor(p.secondary), soulColor(p.text), 0.45)
+          : soulColor(p.secondary).withValues(alpha: 0.85),
+    );
     final spans = <TextSpan>[];
     var last = 0;
     for (final m in _pattern.allMatches(text)) {
