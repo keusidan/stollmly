@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:stollmly_base/stollmly_base.dart' show ExpressionTagParser;
 
 import '../app_state.dart';
+import '../expression.dart';
 import '../models.dart';
-import 'composer_keys.dart';
-import 'connect_page.dart';
+import 'chat_common.dart';
 import 'memory_page.dart';
-import 'personas_page.dart';
+import 'portrait.dart';
 import 'widgets.dart';
 
+/// 物語画面。立ち絵と台詞のドラマ表示と、読み返せるノベル表示を切り替える。
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.sessionId});
 
@@ -19,19 +18,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
-  final _input = TextEditingController();
-  // Enter で送信、Shift+Enter で改行 (ハードウェアキーボード)
-  late final _focus = composerFocusNode(controller: _input, onSend: _sendFromKeyboard);
-  List<String> _suggestions = const [];
-  bool _suggesting = false;
-
-  /// グループトークで次に話させるキャラ。null なら順番に自動。
-  String? _nextSpeakerId;
-
-  /// ドラマ表示 (立ち絵＆ガラスモーフィズム台詞ステージ) とノベル表示 (タイムライン) の切替。
-  bool _dramaMode = true;
-
+class _ChatPageState extends State<ChatPage> with ChatActions<ChatPage> {
   @override
   void initState() {
     super.initState();
@@ -39,59 +26,22 @@ class _ChatPageState extends State<ChatPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final state = AppScope.read(context);
-      final s = _session(state);
+      final s = currentSession(state);
       if (s != null) state.scheduleMemory(s, delay: const Duration(seconds: 1));
     });
   }
 
   @override
-  void dispose() {
-    _input.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
+  ChatSession? currentSession(AppState state) => state.sessions.where((s) => s.id == widget.sessionId).firstOrNull;
 
-  ChatSession? _session(AppState state) => state.sessions.where((s) => s.id == widget.sessionId).firstOrNull;
-
-  Future<void> _run(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _send(AppState state, ChatSession s) async {
-    final text = _input.text;
-    // 空のまま送っても何もしない (応答だけ欲しいときは「応答を生成」ボタン)
-    if (state.isGenerating(s) || text.trim().isEmpty) return;
-    _input.clear();
-    setState(() => _suggestions = const []);
-    await _run(() => state.sendUserMessage(s, text, speaker: state.characterById(_nextSpeakerId)));
-  }
-
-  void _sendFromKeyboard() {
-    final state = AppScope.read(context);
-    final s = _session(state);
-    if (s != null) _send(state, s);
-  }
-
-  Future<void> _suggest(AppState state, ChatSession s) async {
-    setState(() => _suggesting = true);
-    try {
-      final list = await state.suggestReplies(s);
-      if (mounted) setState(() => _suggestions = list);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _suggesting = false);
-    }
-  }
+  @override
+  void openSession(String sessionId) =>
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(sessionId: sessionId)));
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final s = _session(state);
+    final s = currentSession(state);
     if (s == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -99,47 +49,40 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
     final cast = s.characterIds.map(state.characterById).nonNulls.toList();
-    final generating = state.isGenerating(s);
-    final persona = state.personaFor(s);
-    final messages = s.messages;
+    final novel = s.novelMode;
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: Row(
+        backgroundColor: Colors.transparent,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (cast.isNotEmpty) CharacterAvatar(cast.first, radius: 18),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.title, overflow: TextOverflow.ellipsis),
-                  Text(
-                    [
-                      if (s.parentTitle != null) '分岐',
-                      'プロフィール: ${persona?.name ?? '未設定'}',
-                      ?state.settings.model,
-                      if (state.isMemoryBusy(s)) '記憶を整理中…',
-                    ].join(' · '),
-                    style: Theme.of(context).textTheme.labelSmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+            Text(s.title, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              [
+                if (s.parentTitle != null) '分岐',
+                'プロフィール: ${state.personaFor(s)?.name ?? '未設定'}',
+                ?state.settings.model,
+              ].join(' · '),
+              style: Theme.of(context).textTheme.labelSmall,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: _dramaMode ? 'ノベル表示に切替' : 'ドラマ表示に切替',
-            icon: Icon(_dramaMode ? Icons.menu_book_outlined : Icons.auto_awesome_outlined),
-            onPressed: () => setState(() => _dramaMode = !_dramaMode),
+            tooltip: novel ? 'ドラマ表示に切替' : 'ノベル表示に切替',
+            icon: Icon(novel ? Icons.theater_comedy_outlined : Icons.menu_book_outlined),
+            onPressed: () {
+              s.novelMode = !novel;
+              state.commit();
+            },
           ),
           IconButton(
             tooltip: 'ユーザーノート',
             icon: Icon(s.userNote.trim().isEmpty ? Icons.sticky_note_2_outlined : Icons.sticky_note_2),
-            onPressed: () => _editUserNote(state, s),
+            onPressed: () => editUserNote(state, s),
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
@@ -147,14 +90,11 @@ class _ChatPageState extends State<ChatPage> {
                 case 'memory':
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => MemoryPage(sessionId: s.id)));
                 case 'persona':
-                  await _choosePersona(state, s);
+                  await choosePersona(state, s);
                 case 'new':
-                  final next = state.newSession(cast);
-                  if (context.mounted) {
-                    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(sessionId: next.id)));
-                  }
+                  openSession(state.newSession(cast).id);
                 case 'rename':
-                  await _rename(state, s);
+                  await renameSession(state, s);
                 case 'delete':
                   if (await confirm(context, 'トークを削除', 'このトークを削除しますか？', ok: '削除') && context.mounted) {
                     Navigator.pop(context);
@@ -190,554 +130,225 @@ class _ChatPageState extends State<ChatPage> {
       body: SoulBackdrop(
         child: SafeArea(
           top: false,
-          child: Column(
-            children: [
-              if (_dramaMode && cast.isNotEmpty) _DramaHeroStage(session: s, speaker: cast.first),
-              if (state.connection != ConnectionStatus.connected)
-                MaterialBanner(
-                  content: Text(
-                    state.connection == ConnectionStatus.connecting ? 'LLM ホストに接続しています…' : 'LLM ホストに接続されていません',
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Column(
+                children: [
+                  _MemoryIndicator(session: s),
+                  Expanded(
+                    child: novel
+                        ? ChatTimeline(session: s, onAction: (m, a) => onMessageAction(state, s, m, a))
+                        : _Stage(session: s, onAction: (m, a) => onMessageAction(state, s, m, a)),
                   ),
-                  leading: const Icon(Icons.link_off),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectPage())),
-                      child: const Text('接続する'),
-                    ),
-                  ],
-                ),
-              Expanded(
-                child: ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-                  itemCount: messages.length,
-                  itemBuilder: (context, i) {
-                    final index = messages.length - 1 - i;
-                    final m = messages[index];
-                    return _MessageBubble(
-                      key: ValueKey(m.id),
-                      session: s,
-                      message: m,
-                      isLast: index == messages.length - 1,
-                      generating: generating && index == messages.length - 1,
-                      onAction: (action) => _onMessageAction(state, s, m, action),
-                    );
-                  },
-                ),
+                  composerArea(state, s),
+                ],
               ),
-              if (!generating && messages.isNotEmpty && messages.last.role == MessageRole.user)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: TextButton.icon(
-                    onPressed: () =>
-                        _run(() => state.sendUserMessage(s, '', speaker: state.characterById(_nextSpeakerId))),
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('応答を生成'),
-                  ),
-                ),
-              if (_suggestions.isNotEmpty)
-                SizedBox(
-                  height: 44,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    children: [
-                      for (final text in _suggestions)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: ActionChip(
-                            label: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 280),
-                              child: Text(text, overflow: TextOverflow.ellipsis),
-                            ),
-                            onPressed: () {
-                              _input.text = text;
-                              setState(() => _suggestions = const []);
-                              _focus.requestFocus();
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              if (s.isGroup) _speakerPicker(cast),
-              _composer(state, s, generating),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _speakerPicker(List<Character> cast) {
-    return SizedBox(
-      height: 44,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: ChoiceChip(
-              label: const Text('順番に'),
-              selected: _nextSpeakerId == null,
-              onSelected: (_) => setState(() => _nextSpeakerId = null),
-            ),
-          ),
-          for (final c in cast)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: ChoiceChip(
-                avatar: CharacterAvatar(c, radius: 10),
-                label: Text(c.name),
-                selected: _nextSpeakerId == c.id,
-                onSelected: (_) => setState(() => _nextSpeakerId = c.id),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+/// 長期記憶を参照・整理していることを知らせる。
+class _MemoryIndicator extends StatelessWidget {
+  const _MemoryIndicator({required this.session});
 
-  Widget _composer(AppState state, ChatSession s, bool generating) {
-    final scheme = Theme.of(context).colorScheme;
+  final ChatSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final count = state.recalled[session.id] ?? 0;
+    final busy = state.isMemoryBusy(session);
+    if (!busy && count == 0) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      padding: const EdgeInsets.only(top: 4),
+      child: SoulBadge(icon: Icons.psychology_outlined, label: busy ? '記憶を整理中…' : '記憶 $count 件を思い出しました'),
+    );
+  }
+}
+
+/// ドラマ表示: 大きな立ち絵と、その下の台詞ボックス。
+class _Stage extends StatelessWidget {
+  const _Stage({required this.session, required this.onAction});
+
+  final ChatSession session;
+  final void Function(Message message, MessageAction action) onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final line = session.messages.reversed.where((m) => m.role == MessageRole.character).firstOrNull;
+    final last = session.messages.lastOrNull;
+    final speaker = state.characterById(line?.characterId ?? session.characterIds.firstOrNull);
+    final generating = state.isGenerating(session);
+    // 生成中の発言がまだ一覧にない場合や、最後が自分の発言の場合
+    final mine = last?.role == MessageRole.user ? last : null;
+    final expression = expressionOf(line?.content ?? '');
+
+    return LayoutBuilder(
+      builder: (context, constraints) => Column(
         children: [
-          IconButton(
-            tooltip: '返答のおすすめ',
-            icon: _suggesting
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.bolt),
-            onPressed: (_suggesting || generating) ? null : () => _suggest(state, s),
-          ),
-          IconButton(
-            tooltip: '描写 (*…*) を挿入',
-            icon: const Icon(Icons.format_italic),
-            onPressed: () {
-              final sel = _input.selection;
-              final text = _input.text;
-              final start = sel.isValid ? sel.start : text.length;
-              final end = sel.isValid ? sel.end : text.length;
-              _input.value = TextEditingValue(
-                text: '${text.substring(0, start)}*${text.substring(start, end)}*${text.substring(end)}',
-                selection: TextSelection.collapsed(offset: end + 1),
-              );
-              _focus.requestFocus();
-            },
-          ),
           Expanded(
-            child: TextField(
-              controller: _input,
-              focusNode: _focus,
-              minLines: 1,
-              maxLines: 6,
-              textInputAction: TextInputAction.newline,
-              decoration: InputDecoration(
-                hintText: 'メッセージ',
-                filled: true,
-                fillColor: scheme.surfaceContainerHighest,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Portrait(character: speaker, mood: Mood.of(expression)),
+            ),
+          ),
+          if (mine != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(48, 4, 16, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: GestureDetector(
+                  onLongPress: () => _menu(context, mine),
+                  onSecondaryTap: () => _menu(context, mine),
+                  child: SoulBadge(
+                    label: _short(mine.content),
+                    icon: Icons.person_outline,
+                    color: Theme.of(context).colorScheme.secondary,
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          generating
-              ? IconButton.filledTonal(
-                  tooltip: '停止',
-                  icon: const Icon(Icons.stop),
-                  onPressed: () => state.stopGeneration(s),
-                )
-              : IconButton.filled(tooltip: '送信', icon: const Icon(Icons.send), onPressed: () => _send(state, s)),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _onMessageAction(AppState state, ChatSession s, Message m, _MessageAction action) async {
-    switch (action) {
-      case _MessageAction.copy:
-        await Clipboard.setData(ClipboardData(text: m.content));
-        if (mounted) showInfo(context, 'コピーしました');
-      case _MessageAction.edit:
-        final edited = await _editText(context, 'メッセージを編集', m.content);
-        if (edited != null && edited.trim().isNotEmpty) state.editMessage(s, m, edited.trim());
-      case _MessageAction.editResend:
-        final edited = await _editText(
-          context,
-          '編集して送り直す',
-          m.content,
-          help: 'この発言を書き換えて、ここから会話をやり直します。以降の発言は消えます (残したい場合は先に「分岐」してください)。',
-        );
-        if (edited != null && edited.trim().isNotEmpty) {
-          await _run(() => state.editAndResend(s, m, edited, speaker: state.characterById(_nextSpeakerId)));
-        }
-      case _MessageAction.rewind:
-        if (await confirm(context, 'ここから削除', 'このメッセージ以降をすべて削除して、ここから会話をやり直しますか？', ok: '削除')) {
-          state.rewindTo(s, m);
-        }
-      case _MessageAction.branch:
-        final branch = state.branchSession(s, m);
-        if (mounted) {
-          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ChatPage(sessionId: branch.id)));
-        }
-      case _MessageAction.regenerate:
-        await _run(() => state.regenerate(s));
-      case _MessageAction.continueText:
-        await _run(() => state.continueLast(s));
-      case _MessageAction.previous:
-        if (m.selected > 0) state.selectAlternate(s, m, m.selected - 1);
-      case _MessageAction.next:
-        if (m.selected < m.alternates.length - 1) {
-          state.selectAlternate(s, m, m.selected + 1);
-        } else {
-          // 最後の候補でさらに進めたら再生成する
-          await _run(() => state.regenerate(s));
-        }
-      case _MessageAction.speak:
-        await _run(() => state.toggleSpeakMessage(m));
-    }
-  }
-
-  Future<void> _editUserNote(AppState state, ChatSession s) async {
-    final text = await _editText(
-      context,
-      'ユーザーノート',
-      s.userNote,
-      help: 'このトークで AI に毎回渡す備忘録です。忘れてほしくない設定や出来事、呼び方などを書いておきます。',
-    );
-    if (text != null) {
-      s.userNote = text;
-      state.commit();
-    }
-  }
-
-  Future<void> _rename(AppState state, ChatSession s) async {
-    final text = await _editText(context, 'タイトル', s.title, maxLines: 1);
-    if (text != null && text.trim().isNotEmpty) {
-      s.title = text.trim();
-      state.commit();
-    }
-  }
-
-  Future<void> _choosePersona(AppState state, ChatSession s) async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        children: [
-          const ListTile(title: Text('このトークで使うトークプロフィール')),
-          for (final p in state.personas)
-            ListTile(
-              leading: Icon(state.personaFor(s)?.id == p.id ? Icons.radio_button_checked : Icons.radio_button_off),
-              title: Text(p.name.isEmpty ? '(名前なし)' : p.name),
-              subtitle: Text(p.description, maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => Navigator.pop(context, p.id),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.52),
+            child: _DialogueBox(
+              session: session,
+              line: line,
+              speaker: speaker,
+              expression: expression,
+              generating: generating,
+              onAction: onAction,
             ),
-          ListTile(
-            leading: const Icon(Icons.manage_accounts),
-            title: const Text('トークプロフィールを管理'),
-            onTap: () {
-              Navigator.pop(context);
-              Navigator.push(this.context, MaterialPageRoute(builder: (_) => const PersonasPage()));
-            },
           ),
         ],
       ),
     );
-    if (chosen != null) {
-      s.personaId = chosen;
-      state.commit();
-    }
+  }
+
+  static String _short(String text) {
+    final line = text.replaceAll('\n', ' ').trim();
+    return line.characters.length <= 28 ? line : '${line.characters.take(28)}…';
+  }
+
+  Future<void> _menu(BuildContext context, Message m) async {
+    final action = await showMessageMenu(context, m);
+    if (action != null) onAction(m, action);
   }
 }
 
-Future<String?> _editText(BuildContext context, String title, String initial, {String? help, int maxLines = 12}) async {
-  final controller = TextEditingController(text: initial);
-  final result = await showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(
-        width: 560,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (help != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(help)),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: maxLines == 1 ? 1 : 4,
-              maxLines: maxLines,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('キャンセル')),
-        FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('保存')),
-      ],
-    ),
-  );
-  controller.dispose();
-  return result;
-}
-
-enum _MessageAction { copy, edit, editResend, rewind, branch, regenerate, continueText, previous, next, speak }
-
-class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({
-    super.key,
+class _DialogueBox extends StatelessWidget {
+  const _DialogueBox({
     required this.session,
-    required this.message,
-    required this.isLast,
+    required this.line,
+    required this.speaker,
+    required this.expression,
     required this.generating,
     required this.onAction,
   });
 
   final ChatSession session;
-  final Message message;
-  final bool isLast;
+  final Message? line;
+  final Character? speaker;
+  final String expression;
   final bool generating;
-  final ValueChanged<_MessageAction> onAction;
-
-  Future<void> _showMenu(BuildContext context) async {
-    final state = AppScope.read(context);
-    final canSpeak =
-        message.role == MessageRole.character &&
-        message.content.trim().isNotEmpty &&
-        state.settings.ttsBaseUrl.trim().isNotEmpty;
-    final isActiveTts = state.ttsMessageId == message.id;
-    final action = await showModalBottomSheet<_MessageAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (canSpeak)
-              ListTile(
-                leading: Icon(isActiveTts ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-                title: Text(isActiveTts ? '読み上げを停止' : '音声で読み上げる'),
-                onTap: () => Navigator.pop(context, _MessageAction.speak),
-              ),
-            ListTile(
-              leading: const Icon(Icons.copy),
-              title: const Text('コピー'),
-              onTap: () => Navigator.pop(context, _MessageAction.copy),
-            ),
-            ListTile(
-              leading: const Icon(Icons.edit),
-              title: const Text('編集'),
-              onTap: () => Navigator.pop(context, _MessageAction.edit),
-            ),
-            if (message.role == MessageRole.user)
-              ListTile(
-                leading: const Icon(Icons.replay),
-                title: const Text('編集して送り直す'),
-                onTap: () => Navigator.pop(context, _MessageAction.editResend),
-              ),
-            ListTile(
-              leading: const Icon(Icons.call_split),
-              title: const Text('ここまでで分岐 (新しいトーク)'),
-              onTap: () => Navigator.pop(context, _MessageAction.branch),
-            ),
-            ListTile(
-              leading: Icon(Icons.restore, color: Theme.of(context).colorScheme.error),
-              title: const Text('ここから削除 (巻き戻し)'),
-              onTap: () => Navigator.pop(context, _MessageAction.rewind),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (action != null) onAction(action);
-  }
+  final void Function(Message message, MessageAction action) onAction;
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    final isUser = message.role == MessageRole.user;
-    final character = isUser ? null : state.characterById(message.characterId);
-    // イントロ (まだ自分が一度も話していない段階) は作り直しの対象にしない
-    final hasUserMessage = session.messages.any((m) => m.role == MessageRole.user);
-    final showControls = !isUser && isLast && !generating && hasUserMessage;
-    final showTtsButton =
-        !isUser && !generating && message.content.trim().isNotEmpty && state.settings.ttsBaseUrl.trim().isNotEmpty;
-    final isThisTts = state.ttsMessageId == message.id;
-    final isTtsLoading = isThisTts && state.ttsLoading;
-    final isTtsPlaying = isThisTts && state.ttsPlaying;
+    final p = soulPalette(context);
+    final m = line;
+    final isLast = m != null && session.messages.lastOrNull?.id == m.id;
+    final waiting = generating && (!isLast || m.content.isEmpty);
+    final text = m == null ? (speaker?.tagline ?? '') : displayText(m.content, streaming: generating);
+    final canSpeak = m != null && !generating && text.trim().isNotEmpty && state.settings.ttsBaseUrl.trim().isNotEmpty;
+    final speaking = m != null && state.ttsMessageId == m.id;
+    final canRedo = isLast && !generating && session.messages.any((x) => x.role == MessageRole.user);
 
-    final bubble = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isUser ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(18),
-          topRight: const Radius.circular(18),
-          bottomLeft: Radius.circular(isUser ? 18 : 4),
-          bottomRight: Radius.circular(isUser ? 4 : 18),
-        ),
-      ),
-      child: message.content.isEmpty && generating
-          ? const SizedBox(width: 32, height: 16, child: LinearProgressIndicator())
-          : RoleplayText(
-              message.content,
-              style: TextStyle(
-                fontSize: 15,
-                height: 1.55,
-                color: isUser ? scheme.onPrimaryContainer : scheme.onSurface,
-              ),
-            ),
-    );
+    Widget action(String tooltip, IconData icon, VoidCallback? onPressed) =>
+        IconButton(tooltip: tooltip, visualDensity: VisualDensity.compact, icon: Icon(icon), onPressed: onPressed);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return GlassPanel(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isUser) ...[CharacterAvatar(character, radius: 18), const SizedBox(width: 8)],
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                children: [
-                  if (!isUser)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 2),
-                      child: Text(character?.name ?? '???', style: Theme.of(context).textTheme.labelMedium),
-                    ),
-                  GestureDetector(
-                    onLongPress: generating ? null : () => _showMenu(context),
-                    onSecondaryTap: generating ? null : () => _showMenu(context),
-                    onHorizontalDragEnd: showControls
-                        ? (d) {
-                            final v = d.primaryVelocity ?? 0;
-                            if (v < -200) onAction(_MessageAction.next);
-                            if (v > 200) onAction(_MessageAction.previous);
-                          }
-                        : null,
-                    child: bubble,
+          Row(
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [soulColor(p.primary), soulColor(p.secondary)]),
+                    borderRadius: BorderRadius.circular(p.radiusMd),
                   ),
-                  if (showControls || showTtsButton)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (showControls) ...[
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.chevron_left),
-                            onPressed: message.selected > 0 ? () => onAction(_MessageAction.previous) : null,
-                          ),
-                          Text(
-                            '${message.selected + 1} / ${message.alternates.length}',
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: message.selected < message.alternates.length - 1 ? '次の候補' : '別の応答を生成',
-                            icon: const Icon(Icons.chevron_right),
-                            onPressed: () => onAction(_MessageAction.next),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: '再生成',
-                            icon: const Icon(Icons.refresh),
-                            onPressed: () => onAction(_MessageAction.regenerate),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: '続きを書く',
-                            icon: const Icon(Icons.more_horiz),
-                            onPressed: () => onAction(_MessageAction.continueText),
-                          ),
-                        ],
-                        if (showTtsButton)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: isThisTts ? '読み上げを停止' : '音声で読み上げる',
-                            icon: isTtsLoading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : Icon(isTtsPlaying ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-                            onPressed: () => onAction(_MessageAction.speak),
-                          ),
-                      ],
-                    ),
-                ],
+                  child: Text(
+                    speaker?.name ?? '???',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onPrimary),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SoulBadge(label: Mood.of(expression).label, icon: Icons.auto_awesome_rounded),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: GestureDetector(
+              onLongPress: m == null || generating ? null : () => _menu(context, m),
+              onSecondaryTap: m == null || generating ? null : () => _menu(context, m),
+              child: SingleChildScrollView(
+                // 生成中は末尾を追いかける
+                reverse: generating,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: waiting
+                      ? const Align(alignment: Alignment.centerLeft, child: TypingDots())
+                      : RoleplayText(text, style: const TextStyle(fontSize: 16)),
+                ),
               ),
             ),
+          ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (canRedo && m.alternates.length > 1) ...[
+                action('前の候補', Icons.chevron_left, () => onAction(m, MessageAction.previous)),
+                Text('${m.selected + 1} / ${m.alternates.length}', style: Theme.of(context).textTheme.labelSmall),
+                action('次の候補', Icons.chevron_right, () => onAction(m, MessageAction.next)),
+              ],
+              if (canSpeak)
+                action(
+                  speaking ? '読み上げを停止' : '音声で読み上げる',
+                  speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+                  () => onAction(m, MessageAction.speak),
+                ),
+              if (canRedo) action('再生成', Icons.refresh, () => onAction(m, MessageAction.regenerate)),
+              if (m != null && !generating) ...[
+                action('編集', Icons.edit_outlined, () => onAction(m, MessageAction.edit)),
+                action('ここから巻き戻す', Icons.restore, () => onAction(m, MessageAction.rewind)),
+                action('その他の操作', Icons.more_horiz, () => _menu(context, m)),
+              ],
+            ],
           ),
         ],
       ),
     );
   }
-}
 
-class _DramaHeroStage extends StatelessWidget {
-  const _DramaHeroStage({required this.session, required this.speaker});
-
-  final ChatSession session;
-  final Character speaker;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = soulPalette(context);
-    final lastAssistant = session.messages.reversed.where((m) => m.role == MessageRole.character).firstOrNull;
-    final parsed = ExpressionTagParser().parse(lastAssistant?.content ?? speaker.intro);
-    final expression = parsed.primary ?? 'neutral';
-    final displayText = parsed.strippedText.trim().isEmpty ? speaker.tagline : parsed.strippedText.trim();
-
-    return GlassPanel(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CharacterAvatar(speaker, radius: 30),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        speaker.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w700, color: soulColor(p.primary)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SoulBadge(label: expression, icon: Icons.auto_awesome_rounded),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  displayText,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 13, height: 1.45, color: soulColor(p.text)),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _menu(BuildContext context, Message m) async {
+    final isLast = session.messages.lastOrNull?.id == m.id;
+    final action = await showMessageMenu(context, m, canContinue: isLast);
+    if (action != null) onAction(m, action);
   }
 }

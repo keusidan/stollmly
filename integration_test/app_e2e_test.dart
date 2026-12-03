@@ -13,17 +13,17 @@ void main() {
 
     expect(find.byType(MainShell), findsOneWidget);
     expect(find.text('ホーム'), findsOneWidget);
-    expect(find.text('トーク'), findsOneWidget);
-    expect(find.text('キャラ'), findsOneWidget);
-    expect(find.text('設定'), findsOneWidget);
+    expect(find.text('ソウル'), findsOneWidget);
+    expect(find.text('スタジオ'), findsOneWidget);
+    expect(find.text('プロフィール'), findsOneWidget);
 
-    await tester.tap(find.text('トーク'));
+    await tester.tap(find.text('ソウル'));
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.text('キャラ'));
+    await tester.tap(find.text('スタジオ'));
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.text('設定'));
+    await tester.tap(find.text('プロフィール'));
     await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('ホーム'));

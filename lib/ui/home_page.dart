@@ -1,252 +1,258 @@
 import 'package:flutter/material.dart';
+import 'package:stollmly_base/stollmly_base.dart' show Episode;
 
 import '../app_state.dart';
+import '../expression.dart';
 import '../models.dart';
-import 'character_editor.dart';
+import 'chat_common.dart';
 import 'chat_page.dart';
+import 'portrait.dart';
+import 'talks_page.dart';
+import 'update_page.dart';
 import 'widgets.dart';
 
-/// Home screen: the landing surface for "home + play".
-///
-/// Shows a greeting, recent conversations to continue, and a character
-/// roster for starting a new play session.
-class HomePage extends StatelessWidget {
-  const HomePage({super.key, this.onOpenCharacters});
+enum _Filter { all, drama, novel }
 
-  /// Optional callback to switch the shell tab to Characters.
-  final VoidCallback? onOpenCharacters;
+/// ホーム: 続きから遊ぶ、物語を選ぶ。
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+/// ホームに並べる 1 枚。[episode] が無ければキャラクターのイントロから始める。
+class _Featured {
+  const _Featured(this.character, [this.episode]);
+  final Character character;
+  final Episode? episode;
+
+  bool get novel => episode?.tags.contains(AppState.novelTag) ?? false;
+}
+
+class _HomePageState extends State<HomePage> {
+  _Filter _filter = _Filter.all;
+
+  List<_Featured> _featured(AppState state) {
+    final all = [
+      for (final e in state.episodes)
+        if (state.characterById(e.characterId) case final c?) _Featured(c, e),
+      for (final c in state.characters) _Featured(c),
+    ];
+    return [
+      for (final f in all)
+        if (_filter == _Filter.all || (f.novel == (_filter == _Filter.novel))) f,
+    ];
+  }
+
+  void _open(String sessionId) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(sessionId: sessionId)));
+
+  void _play(AppState state, _Featured f) {
+    final episode = f.episode;
+    final session = episode == null ? state.newSession([f.character]) : state.startEpisode(episode);
+    if (session != null) _open(session.id);
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final characters = state.characters;
-    final recentSessions = _recentSessions(state);
-    final scheme = Theme.of(context).colorScheme;
+    final latest = state.sessionsByRecent.firstOrNull;
+    final featured = _featured(state);
+    final theme = Theme.of(context);
 
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            expandedHeight: 140,
-            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-            surfaceTintColor: Colors.transparent,
-            flexibleSpace: FlexibleSpaceBar(
-              titlePadding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 16),
-              title: Text(
-                'Stollmly',
-                style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface, letterSpacing: -0.5),
-              ),
-              background: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      scheme.primaryContainer.withValues(alpha: 0.55),
-                      scheme.secondaryContainer.withValues(alpha: 0.35),
-                      Theme.of(context).scaffoldBackgroundColor,
-                    ],
-                    stops: const [0.0, 0.55, 1.0],
-                  ),
-                ),
-              ),
-            ),
+    Widget heading(String text, {Widget? trailing}) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-              child: Text(
-                '物語をはじめましょう',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-              ),
-            ),
-          ),
-          if (recentSessions.isNotEmpty) ...[
-            _SectionHeader(
-              title: 'つづきから',
-              trailing: recentSessions.length > 3
-                  ? Text(
-                      '${recentSessions.length}件',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-                    )
-                  : null,
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 132,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: recentSessions.length.clamp(0, 10),
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, i) {
-                    final session = recentSessions[i];
-                    final char = session.characterIds.isEmpty ? null : state.characterById(session.characterIds.first);
-                    return _RecentSessionCard(
-                      session: session,
-                      character: char,
-                      onTap: char == null ? null : () => _openSession(context, session.id),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-          _SectionHeader(
-            title: 'キャラクター',
-            trailing: TextButton.icon(
-              onPressed: () {
-                if (onOpenCharacters != null) {
-                  onOpenCharacters!();
-                } else {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => Scaffold(
-                        appBar: AppBar(title: const Text('キャラクター')),
-                        body: const _AllCharactersBody(),
-                      ),
-                    ),
-                  );
-                }
-              },
-              icon: const Icon(Icons.grid_view_rounded, size: 18),
-              label: const Text('すべて見る'),
-            ),
-          ),
-          if (characters.isEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _EmptyHomeState(
-                  onCreate: () =>
-                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CharacterEditorPage())),
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 220,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 0.82,
-                ),
-                delegate: SliverChildBuilderDelegate((context, i) {
-                  final c = characters[i];
-                  return _CharacterCard(character: c, onTap: () => _startPlay(context, c));
-                }, childCount: characters.length),
-              ),
-            ),
-          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          ?trailing,
         ],
       ),
     );
-  }
 
-  static List<ChatSession> _recentSessions(AppState state) {
-    final sessions = state.sessions.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return sessions;
-  }
-
-  static void _startPlay(BuildContext context, Character character) {
-    final state = AppScope.of(context);
-    final existing =
-        state.sessions.where((s) => s.characterIds.length == 1 && s.characterIds.first == character.id).toList()
-          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final session = existing.isNotEmpty ? existing.first : state.newSession([character]);
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: session.id)));
-  }
-
-  static void _openSession(BuildContext context, String sessionId) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: sessionId)));
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.trailing});
-
-  final String title;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 24, 12, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          'stollmly',
+          style: TextStyle(fontWeight: FontWeight.w700, color: theme.colorScheme.primary),
+        ),
+        actions: [ConnectionChip(onTap: () => showConnectionSheet(context))],
+      ),
+      body: SoulBackdrop(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                const _UpdateBanner(),
+                if (latest != null) _ContinueBanner(session: latest, onTap: () => _open(latest.id)),
+                heading(
+                  'ピックアップ',
+                  trailing: TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TalksPage())),
+                    icon: const Icon(Icons.history, size: 18),
+                    label: const Text('トーク一覧'),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (filter, label) in const [
+                        (_Filter.all, 'すべて'),
+                        (_Filter.drama, 'ドラマ'),
+                        (_Filter.novel, 'ノベル'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _filter == filter,
+                          onSelected: (_) => setState(() => _filter = filter),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (featured.isEmpty)
+                  const SoulEmptyState(
+                    icon: Icons.auto_stories_outlined,
+                    title: 'まだ物語がありません',
+                    message: 'スタジオでキャラクターやエピソードを作れます。',
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 680;
+                      if (!wide) {
+                        return SizedBox(
+                          height: 320,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            itemCount: featured.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 12),
+                            itemBuilder: (context, i) => SizedBox(
+                              width: 232,
+                              child: _EpisodeCard(featured: featured[i], onTap: () => _play(state, featured[i])),
+                            ),
+                          ),
+                        );
+                      }
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 270,
+                          mainAxisExtent: 320,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                        ),
+                        itemCount: featured.length,
+                        itemBuilder: (context, i) =>
+                            _EpisodeCard(featured: featured[i], onTap: () => _play(state, featured[i])),
+                      );
+                    },
+                  ),
+              ],
             ),
-            ?trailing,
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _RecentSessionCard extends StatelessWidget {
-  const _RecentSessionCard({required this.session, required this.character, required this.onTap});
-
-  final ChatSession session;
-  final Character? character;
-  final VoidCallback? onTap;
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner();
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final title = character?.name ?? '不明なキャラクター';
-    final last = session.messages.lastOrNull?.content;
-    final preview = (last == null || last.trim().isEmpty)
-        ? (session.title.isEmpty ? '新しい会話' : session.title)
-        : last.replaceAll('\n', ' ').trim();
-
-    return SizedBox(
-      width: 240,
+    final state = AppScope.of(context);
+    final release = state.availableUpdate;
+    final (icon, text) = switch (state.updatePhase) {
+      UpdatePhase.available => (Icons.system_update, '新しいバージョンがあります (${release?.tag})'),
+      UpdatePhase.downloading => (Icons.downloading, '更新をダウンロード中… ${(state.updateProgress * 100).round()}%'),
+      UpdatePhase.ready => (Icons.install_desktop, '更新の準備ができました'),
+      UpdatePhase.failed when release != null => (Icons.error_outline, '更新に失敗しました'),
+      _ => (null, ''),
+    };
+    if (icon == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       child: Card(
-        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+          title: Text(text),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UpdatePage())),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContinueBanner extends StatelessWidget {
+  const _ContinueBanner({required this.session, required this.onTap});
+
+  final ChatSession session;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = soulPalette(context);
+    final last = session.messages.lastOrNull;
+    final speakerId = session.messages.reversed.map((m) => m.characterId).nonNulls.firstOrNull;
+    final character = state.characterById(speakerId ?? session.characterIds.firstOrNull);
+    final preview = displayText(last?.content ?? '').replaceAll('*', '').replaceAll('\n', ' ').trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Material(
+        color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          borderRadius: BorderRadius.circular(p.radiusLg),
+          child: Ink(
+            height: 156,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(p.radiusLg),
+              gradient: LinearGradient(
+                colors: [
+                  Color.alphaBlend(soulColor(p.primary).withValues(alpha: 0.34), soulColor(p.card)),
+                  Color.alphaBlend(soulColor(p.secondary).withValues(alpha: 0.30), soulColor(p.card)),
+                ],
+              ),
+            ),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    _Avatar(name: title, colorValue: character?.colorValue ?? 0xFF7C4DFF, radius: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            _timeLabel(session.updatedAt.millisecondsSinceEpoch),
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SoulBadge(label: '続きからプレイ', icon: Icons.play_arrow_rounded),
+                        const SizedBox(height: 8),
+                        Text(
+                          session.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        if (preview.isNotEmpty) Text(preview, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      ],
                     ),
-                    Icon(Icons.play_circle_outline_rounded, color: scheme.primary),
-                  ],
+                  ),
                 ),
-                const Spacer(),
-                Text(
-                  preview,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, right: 8),
+                  child: Portrait(character: character, mood: Mood.of(expressionOf(last?.content ?? ''))),
                 ),
               ],
             ),
@@ -255,35 +261,24 @@ class _RecentSessionCard extends StatelessWidget {
       ),
     );
   }
-
-  static String _timeLabel(int epochMs) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    final now = DateTime.now();
-    final diff = now.difference(dt);
-    if (diff.inMinutes < 1) return 'たった今';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}分前';
-    if (diff.inHours < 24) return '${diff.inHours}時間前';
-    if (diff.inDays < 7) return '${diff.inDays}日前';
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    return '$m/$d';
-  }
 }
 
-class _CharacterCard extends StatelessWidget {
-  const _CharacterCard({required this.character, required this.onTap});
+class _EpisodeCard extends StatelessWidget {
+  const _EpisodeCard({required this.featured, required this.onTap});
 
-  final Character character;
+  final _Featured featured;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final charColor = Color(character.colorValue);
-    final summary = character.tagline.trim().isNotEmpty
-        ? character.tagline.trim()
-        : character.intro.replaceAll('\n', ' ').trim();
-
+    final c = featured.character;
+    final e = featured.episode;
+    final title = (e?.title.trim().isNotEmpty ?? false) ? e!.title : c.name;
+    final summary = e?.summary.trim().isNotEmpty ?? false
+        ? e!.summary
+        : (c.tagline.trim().isNotEmpty ? c.tagline : c.description);
+    final color = Color(c.colorValue);
+    final theme = Theme.of(context);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -292,144 +287,59 @@ class _CharacterCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              flex: 5,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [charColor.withValues(alpha: 0.28), scheme.secondaryContainer.withValues(alpha: 0.25)],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0.08)],
                   ),
                 ),
-                child: Center(
-                  child: _Avatar(name: character.name, colorValue: character.colorValue, radius: 34),
-                ),
-              ),
-            ),
-            Expanded(
-              flex: 6,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Stack(
                   children: [
-                    Text(
-                      character.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    Positioned.fill(
+                      top: 12,
+                      child: Portrait(character: c, mood: Mood.happy),
                     ),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: Text(
-                        summary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant, height: 1.35),
+                    Positioned(
+                      left: 10,
+                      top: 10,
+                      child: SoulBadge(
+                        label: e == null ? 'キャラクター' : (featured.novel ? 'ノベル' : 'ドラマ'),
+                        color: theme.colorScheme.secondary,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(Icons.chat_bubble_outline_rounded, size: 14, color: scheme.primary),
-                        const SizedBox(width: 4),
-                        Text(
-                          'はじめる',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.primary),
-                        ),
-                      ],
                     ),
                   ],
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyHomeState extends StatelessWidget {
-  const _EmptyHomeState({required this.onCreate});
-
-  final VoidCallback onCreate;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.auto_awesome, size: 40, color: scheme.primary),
-            const SizedBox(height: 12),
-            Text('キャラクターがいません', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text(
-              '最初のキャラクターを作って、会話を始めましょう。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  SizedBox(
+                    height: 34,
+                    child: Text(
+                      summary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(onPressed: onCreate, icon: const Icon(Icons.add), label: const Text('キャラクターを作成')),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, required this.colorValue, required this.radius});
-
-  final String name;
-  final int colorValue;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Color(colorValue);
-    final initial = name.trim().isEmpty ? '?' : name.trim().characters.first;
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: color.withValues(alpha: 0.2),
-      foregroundColor: color,
-      child: Text(
-        initial,
-        style: TextStyle(fontWeight: FontWeight.w700, fontSize: radius * 0.8),
-      ),
-    );
-  }
-}
-
-/// Simple body used when "すべて見る" is pushed as its own route.
-class _AllCharactersBody extends StatelessWidget {
-  const _AllCharactersBody();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final characters = state.characters;
-    if (characters.isEmpty) {
-      return const Center(child: Text('キャラクターがいません'));
-    }
-    return GridView.builder(
-      padding: const EdgeInsets.all(20),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        childAspectRatio: 0.82,
-      ),
-      itemCount: characters.length,
-      itemBuilder: (context, i) {
-        final c = characters[i];
-        return _CharacterCard(character: c, onTap: () => HomePage._startPlay(context, c));
-      },
     );
   }
 }

@@ -3,22 +3,24 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../card_v2.dart';
+import '../expression.dart';
 import '../models.dart';
 import 'character_editor.dart';
 import 'chat_page.dart';
-import 'connect_page.dart';
+import 'portrait.dart';
 import 'widgets.dart';
 
-class CharactersPage extends StatefulWidget {
-  const CharactersPage({super.key});
+class CharactersView extends StatefulWidget {
+  const CharactersView({super.key});
 
   @override
-  State<CharactersPage> createState() => _CharactersPageState();
+  State<CharactersView> createState() => _CharactersViewState();
 }
 
 enum _Sort { recent, name, favorite }
 
-class _CharactersPageState extends State<CharactersPage> {
+class _CharactersViewState extends State<CharactersView> {
   final _search = TextEditingController();
   String? _tag;
   _Sort _sort = _Sort.recent;
@@ -56,30 +58,8 @@ class _CharactersPageState extends State<CharactersPage> {
     final tags = state.allTags.take(20).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('キャラクター'),
-        actions: [
-          ConnectionChip(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ConnectPage()))),
-          PopupMenuButton<String>(
-            onSelected: (v) => switch (v) {
-              'import' => _importFromClipboard(),
-              'group' => _startGroupChat(),
-              _ => null,
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'group',
-                child: ListTile(leading: Icon(Icons.groups), title: Text('グループトークを作る')),
-              ),
-              PopupMenuItem(
-                value: 'import',
-                child: ListTile(leading: Icon(Icons.content_paste), title: Text('クリップボードから読み込む')),
-              ),
-            ],
-          ),
-        ],
-      ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'character',
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CharacterEditorPage())),
         icon: const Icon(Icons.add),
         label: const Text('キャラを作る'),
@@ -96,6 +76,12 @@ class _CharactersPageState extends State<CharactersPage> {
               trailing: [
                 if (_search.text.isNotEmpty)
                   IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_search.clear)),
+                IconButton(tooltip: 'グループトークを作る', icon: const Icon(Icons.groups), onPressed: _startGroupChat),
+                IconButton(
+                  tooltip: 'クリップボードから読み込む (JSON / キャラクターカード V2)',
+                  icon: const Icon(Icons.content_paste),
+                  onPressed: _importFromClipboard,
+                ),
               ],
             ),
           ),
@@ -313,6 +299,7 @@ Future<void> showCharacterSheet(BuildContext context, Character character) {
               ],
             ),
             const SizedBox(height: 12),
+            _PortraitPreview(character),
             Wrap(
               spacing: 6,
               children: [
@@ -353,6 +340,17 @@ Future<void> showCharacterSheet(BuildContext context, Character character) {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.style_outlined),
+              title: const Text('キャラクターカード V2 としてコピー'),
+              subtitle: const Text('他のロールプレイ用アプリでも読める JSON です'),
+              onTap: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: const JsonEncoder.withIndent('  ').convert(toCharacterCard(character))),
+                );
+                if (sheetContext.mounted) showInfo(sheetContext, 'クリップボードにコピーしました');
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.ios_share),
               title: const Text('共有用にコピー (JSON)'),
               subtitle: const Text('別の端末で「クリップボードから読み込む」で取り込めます'),
@@ -378,4 +376,45 @@ Future<void> showCharacterSheet(BuildContext context, Character character) {
       );
     },
   );
+}
+
+/// 立ち絵の確認。表情を選んで見比べられる。
+class _PortraitPreview extends StatefulWidget {
+  const _PortraitPreview(this.character);
+
+  final Character character;
+
+  @override
+  State<_PortraitPreview> createState() => _PortraitPreviewState();
+}
+
+class _PortraitPreviewState extends State<_PortraitPreview> {
+  Mood _mood = Mood.neutral;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          height: 180,
+          child: Portrait(character: widget.character, mood: _mood),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final mood in Mood.values)
+              ChoiceChip(
+                label: Text(mood.label),
+                selected: _mood == mood,
+                onSelected: (_) => setState(() => _mood = mood),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
 }

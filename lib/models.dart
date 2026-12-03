@@ -281,6 +281,8 @@ class ChatSession {
     SessionMemory? memory,
     this.parentSessionId,
     this.parentTitle,
+    this.episodeId,
+    this.novelMode = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) : id = id ?? newId(),
@@ -304,6 +306,12 @@ class ChatSession {
   /// 分岐して作られたトークなら、分岐元のトーク。
   final String? parentSessionId;
   final String? parentTitle;
+
+  /// エピソードから始めたトークなら、そのエピソード。
+  final String? episodeId;
+
+  /// 物語画面をノベル表示で開くか (false ならドラマ表示)。
+  bool novelMode;
   final DateTime createdAt;
   DateTime updatedAt;
 
@@ -319,6 +327,8 @@ class ChatSession {
     'memory': memory.toJson(),
     'parentSessionId': ?parentSessionId,
     'parentTitle': ?parentTitle,
+    'episodeId': ?episodeId,
+    if (novelMode) 'novelMode': true,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -335,6 +345,8 @@ class ChatSession {
     memory: j['memory'] is Map<String, dynamic> ? SessionMemory.fromJson(j['memory'] as Map<String, dynamic>) : null,
     parentSessionId: j['parentSessionId'] as String?,
     parentTitle: j['parentTitle'] as String?,
+    episodeId: j['episodeId'] as String?,
+    novelMode: j['novelMode'] as bool? ?? false,
     createdAt: DateTime.tryParse(j['createdAt'] as String? ?? ''),
     updatedAt: DateTime.tryParse(j['updatedAt'] as String? ?? ''),
   );
@@ -381,6 +393,7 @@ class AppSettings {
     this.checkUpdatesOnStart = true,
     this.updateFromAllBranches = false,
     this.skippedVersion,
+    this.autoInstallUpdate = false,
     this.outputFormat,
     this.memoryEnabled = true,
     this.memoryInterval = 20,
@@ -410,6 +423,9 @@ class AppSettings {
   /// main 以外のブランチのビルドもアップデート対象にする。
   bool updateFromAllBranches;
   String? skippedVersion;
+
+  /// 新しいバージョンを見つけたら、確認なしでダウンロードしてインストールする。
+  bool autoInstallUpdate;
 
   /// ユーザーが編集した出力フォーマット。null なら同梱の既定を使う。
   String? outputFormat;
@@ -463,6 +479,7 @@ class AppSettings {
     'checkUpdatesOnStart': checkUpdatesOnStart,
     'updateFromAllBranches': updateFromAllBranches,
     'skippedVersion': skippedVersion,
+    'autoInstallUpdate': autoInstallUpdate,
     'outputFormat': outputFormat,
     'memoryEnabled': memoryEnabled,
     'memoryInterval': memoryInterval,
@@ -489,6 +506,7 @@ class AppSettings {
     checkUpdatesOnStart: j['checkUpdatesOnStart'] as bool? ?? true,
     updateFromAllBranches: j['updateFromAllBranches'] as bool? ?? false,
     skippedVersion: j['skippedVersion'] as String?,
+    autoInstallUpdate: j['autoInstallUpdate'] as bool? ?? false,
     outputFormat: j['outputFormat'] as String?,
     memoryEnabled: j['memoryEnabled'] as bool? ?? true,
     memoryInterval: j['memoryInterval'] as int? ?? 20,

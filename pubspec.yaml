@@ -42,6 +42,8 @@ dependencies:
   audioplayers: ^6.8.1
   stollmly_base:
     path: ../stollmly-base/dart
+  flutter_secure_storage: ^11.2.0
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:

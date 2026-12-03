@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../expression.dart';
 import '../models.dart';
 import 'chat_page.dart';
 import 'widgets.dart';
@@ -33,7 +34,7 @@ class TalksPage extends StatelessWidget {
                 final preview = last == null
                     ? ''
                     : '${last.role == MessageRole.user ? 'あなた: ' : (s.isGroup ? '${state.characterById(last.characterId)?.name ?? ''}: ' : '')}'
-                          '${last.content.replaceAll('*', '').replaceAll('\n', ' ')}';
+                          '${displayText(last.content).replaceAll('*', '').replaceAll('\n', ' ')}';
                 return Dismissible(
                   key: ValueKey(s.id),
                   direction: DismissDirection.endToStart,

@@ -14,7 +14,7 @@ LLM はクラウドではなく **自分の PC (LAN 上) で動いているも�
 ```
  スマホ / PC の stollmly アプリ                 LLM が入っている PC (例: Arch)
  ┌──────────────────────┐   ① UDP 47321 で発見   ┌──────────────────────────┐
- │ 設定 → 接続           │ ───────────────────▶ │ stollmly-host             │
+ │ 接続の画面            │ ───────────────────▶ │ stollmly-host             │
  │ [arch (192.168.1.10)] │ ◀─────────────────── │  (LAN 専用ブリッジ)        │
  │   ↑ タップで接続       │   ② TCP 47320 で会話   │        │ localhost のみ    │
  └──────────────────────┘ ◀══════════════════▶ │        ▼                  │
@@ -87,7 +87,7 @@ sudo firewall-cmd --permanent --add-port=47320/tcp --add-port=47321/udp && sudo 
 
 ### 4. アプリから接続
 
-スマホを PC と同じ Wi-Fi につなぎ、アプリの **設定 → 接続先ホスト** を開くと自動で探します。
+スマホを PC と同じ Wi-Fi につなぎ、アプリの **プロフィール → 接続先ホスト** を開くと自動で探します。
 一覧に出た PC をタップすれば接続完了です。見つからない場合は「IP アドレスを直接入力」も使えます。
 
 ## 長いトークの記憶
@@ -121,15 +121,18 @@ sudo firewall-cmd --permanent --add-port=47320/tcp --add-port=47321/udp && sudo 
 | iOS | `stollmly-ios-unsigned.ipa` | 未署名。AltStore / SideStore などで自分の Apple ID で署名して入れる |
 | Windows | `stollmly-windows-x64.zip` | 展開して `stollmly.exe`。自動更新のため書き込み可能なフォルダ (例: `%LOCALAPPDATA%\stollmly`) に置く |
 | macOS | `stollmly-macos.zip` | 未公証。初回は右クリック →「開く」 |
-| Linux | `stollmly-linux-x64.tar.gz` | 展開して `./stollmly`。GTK3 が必要 |
+| Linux | `stollmly-linux-x64.tar.gz` | 展開して `./stollmly`。GTK3 と libsecret が必要 |
 
 ## アプリ内アップデート
 
-起動時 (と 設定 → アップデート) に GitHub Releases の最新 `alpha-*` を確認し、新しければ:
+起動時と起動中の 12 時間ごと (手動は プロフィール → アプリの更新) に GitHub Releases の最新 `alpha-*` を確認し、新しければアプリ内で更新します。
 
-- **Android**: APK をダウンロードしてシステムのインストーラーを起動
-- **Windows / macOS / Linux**: アーカイブをダウンロード → アプリ終了後に置き換え → 自動で再起動
+- ダウンロードは進捗を表示し、途中で切れても続きから再開します。インストール前にリリースの `.sha256` と照合し、合わなければインストールしません。
+- **Android**: システムのインストーラーを起動
+- **Windows / macOS / Linux**: アプリ終了後に置き換えて自動で再起動。失敗した場合は次の起動で理由を表示します。
 - **iOS**: 未署名アプリを自分で置き換えられないため、リリースページを開きます
+- 「自動でインストールする」(初期値はオフ) をオンにすると、自動の確認からインストールまで進みます。
+- リポジトリが非公開の場合は、`Contents: read` だけを付けた GitHub トークンを同じ画面で設定します。トークンは OS の安全な保存領域に置き、設定ファイルには保存しません。
 
 ### Android の署名鍵
 
@@ -152,7 +155,7 @@ GitHub の Settings → Secrets and variables → Actions に次の 4 つを登�
 [StudioYebisu-ship-it/Drama-3-Japanese-speech-cpp-gguf](https://huggingface.co/StudioYebisu-ship-it/Drama-3-Japanese-speech-cpp-gguf)（[nyosegawa/speech.cpp](https://github.com/nyosegawa/speech.cpp)）を Google Colab 上で起動し、stollmly からキャラクターの返答を音声再生できます。
 
 1. 上の **Open In Colab** バッジからノートブックを開き、GPU ランタイム（無料 T4 でも `small-IQ3_XXS` が動作します）で各セルを順に実行します。
-2. 最後のセルで表示される `https://xxxx.trycloudflare.com` の URL をコピーし、stollmly アプリの **設定 → 音声合成 (TTS) → TTS サーバー URL** に貼り付けます。
+2. 最後のセルで表示される `https://xxxx.trycloudflare.com` の URL をコピーし、stollmly アプリの **プロフィール → 音声合成 (TTS) → TTS サーバー URL** に貼り付けます。
 3. チャット画面のキャラクター発言の下（または長押しメニュー）のスピーカーアイコンから音声を生成・再生できます。
 
 - **Built with Fish Audio.** Drama-3-Japanese の重みは [Fish Audio Community License 1.0](https://huggingface.co/Aratako/Drama-3-Japanese)（非営利の研究・個人利用向け）に従います。
@@ -171,7 +174,7 @@ cd host && dart run bin/stollmly_host.dart --help
 | `lib/models.dart` | キャラ・トーク・プロフィール等のデータ |
 | `lib/prompt.dart` | system プロンプト組み立て (固定部分 → 記憶 → 直近の発言) |
 | `lib/memory/` | 長期記憶 (要約・重要メモの抽出と統合・巻き戻し・embedding 検索) |
-| `assets/prompts/output_format.md` | 応答の書き方 (`*描写*` と台詞を交互に書くチャット形式) の指示。アプリの「設定 → 出力フォーマット」でも編集可 |
+| `assets/prompts/output_format.md` | 応答の書き方 (`*描写*` と台詞を交互に書くチャット形式) の指示。アプリの「スタジオ → 出力形式」でも編集可 |
 | `lib/net/` | ホスト探索 (UDP + サブネットスキャン) とストリーミングクライアント |
 | `lib/update/updater.dart` | GitHub Releases からの自己更新 |
 | `host/bin/stollmly_host.dart` | LAN ブリッジ (依存パッケージなしの Dart) |
@@ -181,7 +184,7 @@ cd host && dart run bin/stollmly_host.dart --help
 
 - 個人による非営利の実験的プロジェクトです。特定のサービス・企業とは関係ありません。
 - 同梱のサンプルキャラクターはすべてこのプロジェクトのオリジナルです。
-- 日本語フォント [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) (SIL Open Font License 1.1) を同梱しています。ライセンス全文は `assets/fonts/OFL.txt` とアプリの「設定 → オープンソースライセンス」にあります。
+- 日本語フォント [Noto Sans JP](https://fonts.google.com/noto/specimen/Noto+Sans+JP) (SIL Open Font License 1.1) を同梱しています。ライセンス全文は `assets/fonts/OFL.txt` とアプリの「プロフィール → オープンソースライセンス」にあります。
 - 会話の生成内容は、あなたが動かしている LLM とキャラクター設定に依存します。既存作品のキャラクターを作る場合は、権利者のガイドラインに従い、私的な範囲で楽しんでください。
 - `stollmly-host` はインターネットに公開しないでください (ルーターのポート開放は不要です)。
 - 本ソフトウェアは MIT License で提供され、無保証です。

@@ -7,6 +7,10 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:stollmly_base/stollmly_base.dart' show Episode;
+
+import 'card_v2.dart';
+import 'expression.dart';
 
 import 'memory/embedding_store.dart';
 import 'memory/memory_logic.dart';
@@ -19,18 +23,26 @@ import 'net/tts_client.dart';
 import 'prompt.dart';
 import 'sample_data.dart';
 import 'storage.dart';
+import 'update/token_store.dart';
 import 'update/updater.dart';
 
 enum ConnectionStatus { disconnected, connecting, connected, error }
 
+enum UpdatePhase { idle, checking, upToDate, available, downloading, ready, installing, failed }
+
 class AppState extends ChangeNotifier {
-  AppState._(this._store);
+  AppState._(this._store, this._tokenStore);
 
   final JsonStore _store;
+  final TokenStore _tokenStore;
 
   final List<Character> characters = [];
   final List<Persona> personas = [];
   final List<ChatSession> sessions = [];
+  final List<Episode> episodes = [];
+
+  /// セッション ID → 直近の応答で参照した長期記憶の件数。
+  final Map<String, int> recalled = {};
   AppSettings settings = AppSettings();
 
   ConnectionStatus connection = ConnectionStatus.disconnected;
@@ -39,6 +51,12 @@ class AppState extends ChangeNotifier {
   HostClient? _client;
 
   ReleaseInfo? availableUpdate;
+  UpdatePhase updatePhase = UpdatePhase.idle;
+  double updateProgress = 0;
+  String? updateError;
+  File? _updateFile;
+  Timer? _updateTimer;
+  bool hasGithubToken = false;
 
   /// 同梱の出力フォーマット (assets/prompts/output_format.md)。
   String defaultOutputFormat = '';
@@ -61,9 +79,9 @@ class AppState extends ChangeNotifier {
   late final _HostMemoryGateway _memoryGateway;
   final Map<String, Timer> _memoryTimers = {};
 
-  static Future<AppState> load() async {
+  static Future<AppState> load({TokenStore? tokenStore}) async {
     final store = await JsonStore.open();
-    final state = AppState._(store);
+    final state = AppState._(store, tokenStore ?? SecureTokenStore());
     state.defaultOutputFormat = await rootBundle.loadString(outputFormatAsset);
     final support = await getApplicationSupportDirectory();
     state._memoryGateway = _HostMemoryGateway(state);
@@ -95,6 +113,9 @@ class AppState extends ChangeNotifier {
     sessions.addAll([
       for (final s in data['sessions'] as List<dynamic>? ?? const []) ChatSession.fromJson(s as Map<String, dynamic>),
     ]);
+    episodes.addAll([
+      for (final e in data['episodes'] as List<dynamic>? ?? const []) Episode.fromJson(e as Map<String, dynamic>),
+    ]);
     settings = AppSettings.fromJson(data['settings'] as Map<String, dynamic>? ?? const {});
   }
 
@@ -103,6 +124,7 @@ class AppState extends ChangeNotifier {
     'characters': [for (final c in characters) c.toJson()],
     'personas': [for (final p in personas) p.toJson()],
     'sessions': [for (final s in sessions) s.toJson()],
+    'episodes': [for (final e in episodes) e.toJson()],
     'settings': settings.toJson(),
   };
 
@@ -122,7 +144,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> startup() async {
     unawaited(reconnect());
-    if (settings.checkUpdatesOnStart) unawaited(checkForUpdate(silent: true));
+    unawaited(_startUpdates());
   }
 
   // ---------------------------------------------------------------- キャラクター
@@ -161,15 +183,76 @@ class AppState extends ChangeNotifier {
     commit();
   }
 
-  /// クリップボード等から貼り付けた JSON を取り込む。
+  /// クリップボード等から貼り付けた JSON (stollmly 形式かキャラクターカード) を取り込む。
   Character importCharacter(String text) {
     final json = jsonDecode(text);
-    if (json is! Map<String, dynamic> || json['stollmly'] != 'character') {
-      throw const FormatException('stollmly のキャラクターデータではありません');
+    final Character c;
+    if (json is Map<String, dynamic> && json['stollmly'] == 'character') {
+      c = Character.fromJson({...json, 'id': newId()});
+    } else if (json is Map<String, dynamic> && isCharacterCard(json)) {
+      c = fromCharacterCard(json);
+    } else {
+      throw const FormatException('stollmly のキャラクターデータでもキャラクターカードでもありません');
     }
-    final c = Character.fromJson({...json, 'id': newId()});
     upsertCharacter(c);
     return c;
+  }
+
+  // ---------------------------------------------------------------- エピソード
+
+  void upsertEpisode(Episode e) {
+    e.updatedAt = DateTime.now();
+    final i = episodes.indexWhere((x) => x.id == e.id);
+    if (i >= 0) {
+      episodes[i] = e;
+    } else {
+      episodes.insert(0, e);
+    }
+    commit();
+  }
+
+  void deleteEpisode(Episode e) {
+    episodes.removeWhere((x) => x.id == e.id);
+    commit();
+  }
+
+  /// エピソードを最初から始める。冒頭の場面を最初の発言に、状況設定をユーザーノートに入れる。
+  /// エピソードのキャラクターがいなければ null。
+  ChatSession? startEpisode(Episode e) {
+    final c = characterById(e.characterId);
+    if (c == null) return null;
+    final opening = e.openingMessage.trim().isEmpty ? c.intro : e.openingMessage;
+    final persona = personaById(settings.defaultPersonaId);
+    final userName = (persona?.name.trim().isNotEmpty ?? false) ? persona!.name.trim() : 'ユーザー';
+    final session = ChatSession(
+      characterIds: [c.id],
+      title: e.title.trim().isEmpty ? c.name : e.title.trim(),
+      personaId: settings.defaultPersonaId,
+      episodeId: e.id,
+      novelMode: e.tags.contains(novelTag),
+      userNote: e.scenario.trim().isEmpty ? '' : '状況設定: ${e.scenario.trim()}',
+    );
+    if (opening.trim().isNotEmpty) {
+      final text = opening.replaceAll('{{char}}', c.name).replaceAll('{{user}}', userName);
+      session.messages.add(Message(role: MessageRole.character, characterId: c.id, alternates: [text]));
+    }
+    sessions.add(session);
+    commit();
+    return session;
+  }
+
+  /// ノベル表示向けのエピソードに付けるタグ。
+  static const novelTag = 'ノベル';
+
+  /// キャラクターと 1 対 1 のトーク (エピソード以外) のうち最新のもの。
+  ChatSession? latestSoulSession(Character c) {
+    ChatSession? best;
+    for (final s in sessions) {
+      if (s.episodeId == null && s.characterIds.length == 1 && s.characterIds.first == c.id) {
+        if (best == null || s.updatedAt.isAfter(best.updatedAt)) best = s;
+      }
+    }
+    return best;
   }
 
   List<String> get allTags {
@@ -392,6 +475,7 @@ class AppState extends ChangeNotifier {
             query: [for (final m in prompt.reversed.take(2)) m.content].reversed.join('\n'),
           )
         : const <Message>[];
+    recalled[s.id] = retrieved.length;
     final builder = PromptBuilder(
       session: s,
       characters: {for (final id in s.characterIds) id: ?characterById(id)},
@@ -685,7 +769,7 @@ class AppState extends ChangeNotifier {
     if (settings.ttsBaseUrl.trim().isEmpty) {
       throw TtsException('TTS サーバーの URL が未設定です。設定 → 音声合成 (TTS) から設定してください。');
     }
-    final text = prepareTtsText(message.content, dialogueOnly: settings.ttsSpeakDialogueOnly);
+    final text = prepareTtsText(displayText(message.content), dialogueOnly: settings.ttsSpeakDialogueOnly);
     if (text.isEmpty) return;
 
     ttsMessageId = message.id;
@@ -734,16 +818,138 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- アップデート
 
-  Future<ReleaseInfo?> checkForUpdate({bool silent = false}) async {
+  static const updateInterval = Duration(hours: 12);
+
+  void _setUpdate(UpdatePhase phase, {String? error}) {
+    updatePhase = phase;
+    updateError = error;
+    notifyListeners();
+  }
+
+  Future<String?> _readToken() async {
     try {
-      final latest = await Updater.fetchLatest(includeBranches: settings.updateFromAllBranches);
-      final newer = latest != null && Updater.isNewer(latest.tag, appVersion);
-      availableUpdate = newer ? latest : null;
-      notifyListeners();
-      return availableUpdate;
+      final token = await _tokenStore.read();
+      hasGithubToken = token != null && token.isNotEmpty;
+      return token;
+    } catch (_) {
+      // 安全な保存領域が使えない環境 (鍵束が無い Linux など) はトークンなしで続ける
+      hasGithubToken = false;
+      return null;
+    }
+  }
+
+  Future<void> setGithubToken(String? token) async {
+    try {
+      await _tokenStore.write(token);
     } catch (e) {
-      if (silent) return null;
-      rethrow;
+      throw UpdateException('この端末の安全な保存領域にトークンを保存できませんでした: $e');
+    }
+    hasGithubToken = token != null && token.trim().isNotEmpty;
+    notifyListeners();
+  }
+
+  Future<void> _startUpdates() async {
+    await _readToken();
+    try {
+      final failure = await Updater.cleanUp(await Updater.downloadRoot());
+      if (failure != null) _setUpdate(UpdatePhase.failed, error: failure);
+    } catch (_) {
+      // 後片付けの失敗で起動を止めない
+    }
+    _updateTimer?.cancel();
+    _updateTimer = Timer.periodic(updateInterval, (_) {
+      if (settings.checkUpdatesOnStart) unawaited(checkForUpdate(silent: true));
+    });
+    notifyListeners();
+    if (settings.checkUpdatesOnStart && updatePhase != UpdatePhase.failed) await checkForUpdate(silent: true);
+  }
+
+  bool get _updateBusy => updatePhase == UpdatePhase.downloading || updatePhase == UpdatePhase.installing;
+
+  /// [silent] は自動の確認。自動インストールが有効ならそのまま進める。
+  Future<ReleaseInfo?> checkForUpdate({bool silent = false}) async {
+    if (_updateBusy) return availableUpdate;
+    _setUpdate(UpdatePhase.checking);
+    final client = ReleaseClient(token: await _readToken());
+    try {
+      final latest = await client.fetchLatest(
+        includeBranches: settings.updateFromAllBranches,
+        assetName: Updater.assetNameForPlatform,
+      );
+      final newer = latest != null && Updater.isNewer(latest.tag, appVersion);
+      if (!newer || latest.tag != availableUpdate?.tag) _updateFile = null;
+      availableUpdate = newer ? latest : null;
+      _setUpdate(!newer ? UpdatePhase.upToDate : (_updateFile != null ? UpdatePhase.ready : UpdatePhase.available));
+    } catch (e) {
+      _setUpdate(UpdatePhase.failed, error: '$e');
+      if (!silent) rethrow;
+      return null;
+    } finally {
+      client.close();
+    }
+    // 手元でビルドした版は勝手に置き換えない
+    if (silent &&
+        settings.autoInstallUpdate &&
+        availableUpdate != null &&
+        Updater.canSelfInstall &&
+        appVersion != 'dev') {
+      await downloadUpdate();
+      // 返答の生成中は再起動しない (画面の「インストール」から続けられる)
+      if (updatePhase == UpdatePhase.ready && !_anyGenerating) await installUpdate();
+    }
+    return availableUpdate;
+  }
+
+  Future<void> downloadUpdate() async {
+    final release = availableUpdate;
+    if (release == null || _updateBusy) return;
+    final asset = release.assetForThisPlatform;
+    if (asset == null) {
+      _setUpdate(UpdatePhase.failed, error: 'このプラットフォーム向けのファイルがリリースにありません。');
+      return;
+    }
+    updateProgress = 0;
+    _setUpdate(UpdatePhase.downloading);
+    final client = ReleaseClient(token: await _readToken());
+    try {
+      _updateFile = await client.download(
+        release,
+        asset,
+        await Updater.downloadRoot(),
+        onProgress: (p) {
+          if (p - updateProgress < 0.005 && p < 1) return;
+          updateProgress = p;
+          notifyListeners();
+        },
+      );
+      _setUpdate(UpdatePhase.ready);
+    } catch (e) {
+      _setUpdate(UpdatePhase.failed, error: '$e');
+    } finally {
+      client.close();
+    }
+  }
+
+  /// ダウンロードと検証が済んだファイルをインストールする。
+  Future<InstallOutcome?> installUpdate() async {
+    final release = availableUpdate;
+    final file = _updateFile;
+    if (release == null || file == null || _updateBusy) return null;
+    _setUpdate(UpdatePhase.installing);
+    try {
+      final outcome = await Updater.install(
+        file,
+        release,
+        exitApp: () async {
+          await flush();
+          exit(0);
+        },
+      );
+      _setUpdate(UpdatePhase.ready);
+      return outcome;
+    } catch (e) {
+      _setUpdate(UpdatePhase.failed, error: '$e');
+      return null;
     }
   }
 
@@ -752,6 +958,7 @@ class AppState extends ChangeNotifier {
     for (final sub in _generating.values) {
       sub.cancel();
     }
+    _updateTimer?.cancel();
     _ttsCompleteSub?.cancel();
     _ttsPlayer?.dispose();
     super.dispose();
